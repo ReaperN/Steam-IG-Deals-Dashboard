@@ -50,6 +50,9 @@ dated `## [VERSION] - YYYY-MM-DD` entry, add its release link, and update the
 version in `pyproject.toml` before tagging.
 Pushing a stable tag such as `v0.3.0` runs the Windows CI checks, builds the
 EXE, packages license notices and a SHA-256 checksum, and publishes a release.
+The packaged Python distribution licenses are selected from the PyInstaller
+analysis, including bundled components of build tools; unknown installed files
+stop packaging rather than being silently omitted.
 The tag must match the project version. The release notes come from the matching
 changelog entry; a missing, duplicate, or empty entry stops the release. The EXE
 remains unsigned.

@@ -1,3 +1,5 @@
+param([string]$AnalysisOutput)
+
 $ErrorActionPreference = "Stop"
 
 $projectRoot = $PSScriptRoot
@@ -51,6 +53,11 @@ try {
     & $stagedExecutable --help | Out-Null
     if ($LASTEXITCODE -ne 0) {
         throw "The staged executable failed its startup check."
+    }
+
+    if ($AnalysisOutput) {
+        $analysisPath = Join-Path $stagedWork "SteamDealDashboard\Analysis-00.toc"
+        Copy-Item -LiteralPath $analysisPath -Destination $AnalysisOutput -ErrorAction Stop
     }
 
     New-Item -ItemType Directory -Path $distributionRoot -Force | Out-Null

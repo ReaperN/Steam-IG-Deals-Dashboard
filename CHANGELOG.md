@@ -5,6 +5,11 @@ and uses [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
+### Changed
+
+- Include Python package license notices based on the executable's build analysis,
+  rather than every package installed in the build environment.
+
 ## [0.3.0] - 2026-12-01
 
 ### Added
