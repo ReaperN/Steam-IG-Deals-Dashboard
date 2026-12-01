@@ -7,8 +7,8 @@ from pathlib import Path
 from tkinter import Event, Misc
 from unittest.mock import Mock, patch
 
-from steam_prices import dashboard
-from steam_prices.csv_export import write_prices_to_csv
+import dashboard
+from csv_export import write_prices_to_csv
 
 
 class DashboardTests(unittest.TestCase):
@@ -136,6 +136,64 @@ class DashboardTests(unittest.TestCase):
 
     def test_free_price_is_recognized_as_zero(self) -> None:
         self.assertEqual(dashboard.parse_number("Free"), 0.0)
+
+    def test_localized_thousands_and_decimal_prices_are_parsed_consistently(
+        self,
+    ) -> None:
+        for value, expected in (
+            ("1.299€", 1299.0),
+            ("$1,299", 1299.0),
+            ("1.299,50€", 1299.5),
+            ("$1,299.50", 1299.5),
+            ("19,99€", 19.99),
+            ("-10.50%", -10.5),
+            ("Not found", None),
+        ):
+            with self.subTest(value=value):
+                self.assertEqual(dashboard.parse_number(value), expected)
+
+        self.assertEqual(
+            dashboard.comparison_display("$1,299", "$200", False), ("No", "higher")
+        )
+
+    def test_sorting_prices_with_thousands_separators(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "prices.csv"
+            write_prices_to_csv(
+                [
+                    ("High", "$1,299", "$1,400", ""),
+                    ("Low", "$200", "$100", ""),
+                ],
+                path,
+                currency="USD",
+            )
+            rows = dashboard.read_csv(path)
+
+        for reverse, expected in ((False, ["Low", "High"]), (True, ["High", "Low"])):
+            with self.subTest(reverse=reverse):
+                window = Mock(spec=dashboard.PriceDashboard)
+                window.rows = rows
+                window.search_var = Mock()
+                window.search_var.get.return_value = ""
+                window.filter_var = Mock()
+                window.filter_var.get.return_value = "All games"
+                window.sort_column = "Steam Price"
+                window.sort_reverse = reverse
+                window.numeric_columns = dashboard.PriceDashboard.numeric_columns
+                window.tree = Mock()
+                window.tree.get_children.return_value = ()
+                window.status_label = Mock()
+                window.csv_path = path
+
+                dashboard.PriceDashboard._render_table(window)  # pyright: ignore[reportPrivateUsage]
+
+                self.assertEqual(
+                    [
+                        call.kwargs["values"][0]
+                        for call in window.tree.insert.call_args_list
+                    ],
+                    expected,
+                )
 
     def test_detaches_console_after_frozen_dashboard_is_created(self) -> None:
         kernel32 = Mock()

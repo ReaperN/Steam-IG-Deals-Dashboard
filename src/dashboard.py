@@ -10,13 +10,10 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 from typing import ClassVar, Protocol, cast
 
-from .csv_export import FIELDNAMES
+from csv_export import FIELDNAMES, default_csv_path
+from pricing import PRICE_NUMBER_PATTERN, parse_price_number
 
-DEFAULT_CSV = (
-    Path(sys.executable).resolve().parent / "steam_prices.csv"
-    if getattr(sys, "frozen", False)
-    else Path(__file__).resolve().parents[2] / "steam_prices.csv"
-)
+DEFAULT_CSV = default_csv_path()
 
 BACKGROUND = "#11151B"
 PANEL = "#191F28"
@@ -80,23 +77,12 @@ def parse_number(value: str) -> float | None:
     value = value.strip().replace("\xa0", "").replace(" ", "")
     if value.casefold() in {"free", "freetoplay", "kostenlos"}:
         return 0.0
-    value = value.replace("€", "").replace("%", "")
     if not value:
         return None
-    if "," in value and "." in value:
-        if value.rfind(",") > value.rfind("."):
-            value = value.replace(".", "").replace(",", ".")
-        else:
-            value = value.replace(",", "")
-    else:
-        value = value.replace(",", ".")
-    match = re.search(r"-?\d+(?:\.\d+)?", value)
+    match = re.search(rf"-?{PRICE_NUMBER_PATTERN}", value)
     if match is None:
         return None
-    try:
-        return float(match.group())
-    except ValueError:
-        return None
+    return parse_price_number(match.group())
 
 
 def comparison_display(

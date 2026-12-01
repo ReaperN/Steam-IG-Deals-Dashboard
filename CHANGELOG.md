@@ -1,0 +1,39 @@
+# Changelog
+
+This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
+and uses [Semantic Versioning](https://semver.org/).
+
+## Unreleased
+
+### Added
+
+- Dependabot, community and security documentation, and VS Code configurations.
+- Automated Windows release packaging with license notices and a checksum.
+
+### Changed
+
+- Flattened the Python modules directly under `src`.
+- Use the working directory for the default CSV in regular package installations.
+
+### Fixed
+
+- Corrected dashboard handling of prices with thousands separators.
+- Translated the remaining Steam ID validation error into English.
+
+## [0.2.0] - 2026-12-01
+
+### Changed
+
+- Translated the dashboard, command-line messages, documentation, and CSV
+  columns into English. CSV files from earlier releases are not compatible.
+- Updated the Windows download and included third-party license notices and a
+  SHA-256 checksum.
+
+## [0.1.0] - 2026-12-01
+
+### Added
+
+- Initial Windows release with a standalone EXE and license notices.
+
+[0.2.0]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/tag/v0.2.0
+[0.1.0]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/tag/v0.1.0

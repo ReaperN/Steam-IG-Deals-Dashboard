@@ -5,7 +5,7 @@ from unittest.mock import Mock
 
 import requests
 
-from steam_prices.pricing import extract_price_from_html, get_price, parse_price
+from pricing import extract_price_from_html, get_price, parse_price
 
 
 def result(title: str, url: str, price: str) -> str:

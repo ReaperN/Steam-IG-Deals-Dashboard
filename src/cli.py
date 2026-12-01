@@ -11,19 +11,17 @@ from typing import cast
 
 import requests
 
-from .csv_export import write_prices_to_csv
-from .dashboard import launch_dashboard
-from .pricing import CURRENCY_SYMBOLS, HttpSession, get_price, parse_price
-from .wishlist import COUNTRY_CODE, extract_wishlist_rows, wishlist_url_for_profile
+from csv_export import default_csv_path, write_prices_to_csv
+from dashboard import launch_dashboard
+from pricing import CURRENCY_SYMBOLS, HttpSession, get_price, parse_price
+from wishlist import COUNTRY_CODE, extract_wishlist_rows, wishlist_url_for_profile
 
 INSTANT_GAMING_REQUEST_DELAY_SECONDS = 0.2
 
 
 def default_output_path() -> Path:
-    """Return the CSV path beside the EXE or at the project root."""
-    if getattr(sys, "frozen", False):
-        return Path(sys.executable).resolve().parent / "steam_prices.csv"
-    return Path(__file__).resolve().parents[2] / "steam_prices.csv"
+    """Return the shared default CSV path."""
+    return default_csv_path()
 
 
 DEFAULT_OUTPUT_PATH = default_output_path()

@@ -1,4 +1,4 @@
-"""Instant Gaming price lookup and price-string parsing helpers."""
+"""Instant Gaming price lookup and price-string parsing."""
 
 import html
 import re
@@ -74,6 +74,10 @@ STEAM_CURRENCY_SYMBOLS = {
     "DKK": ("kr", "kr."),
 }
 KRONER_COUNTRIES = {"DKK": "DK", "SEK": "SE", "NOK": "NO"}
+PRICE_NUMBER_PATTERN = (
+    r"(?:\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?"
+    r"|\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:[.,]\d{1,2})?)"
+)
 
 
 class HttpResponse(Protocol):
@@ -250,10 +254,6 @@ def parse_price(
     if value.lstrip().startswith(("=", "+", "-", "@")):
         return None
 
-    number_pattern = (
-        r"(?:\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?"
-        r"|\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:[.,]\d{1,2})?)"
-    )
     symbols = (
         STEAM_CURRENCY_SYMBOLS.get(currency, CURRENCY_SYMBOLS[currency])
         if source == "steam"
@@ -262,8 +262,8 @@ def parse_price(
     markers = sorted(set((*symbols, currency)), key=len, reverse=True)
     currency_pattern = "|".join(re.escape(marker) for marker in markers)
     match = re.fullmatch(
-        rf"(?P<prefix>{currency_pattern})\s*(?P<leading>{number_pattern})"
-        rf"|(?P<trailing>{number_pattern})\s*(?P<suffix>{currency_pattern})",
+        rf"(?P<prefix>{currency_pattern})\s*(?P<leading>{PRICE_NUMBER_PATTERN})"
+        rf"|(?P<trailing>{PRICE_NUMBER_PATTERN})\s*(?P<suffix>{currency_pattern})",
         value,
         flags=re.IGNORECASE,
     )
@@ -282,6 +282,11 @@ def parse_price(
         raise ValueError(f"Ambiguous currency in Steam price: {value!r}")
 
     number = match.group("leading") or match.group("trailing")
+    return parse_price_number(number)
+
+
+def parse_price_number(number: str) -> float:
+    """Convert a validated localized numeric price component."""
     if "," in number and "." in number:
         decimal = "," if number.rfind(",") > number.rfind(".") else "."
         grouping = "." if decimal == "," else ","

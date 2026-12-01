@@ -2,7 +2,7 @@
 
 import unittest
 
-from steam_prices.wishlist import wishlist_url_for_profile
+from wishlist import wishlist_url_for_profile
 
 
 class WishlistUrlTests(unittest.TestCase):
@@ -41,6 +41,10 @@ class WishlistUrlTests(unittest.TestCase):
             wishlist_url_for_profile("76561198012345678"),
             "https://www.steamwishlistcalculator.com/wishlist/76561198012345678",
         )
+
+    def test_invalid_numeric_profile_reports_error_in_english(self) -> None:
+        with self.assertRaisesRegex(ValueError, "must contain 17 digits"):
+            wishlist_url_for_profile("https://steamcommunity.com/profiles/123/")
 
 
 if __name__ == "__main__":
