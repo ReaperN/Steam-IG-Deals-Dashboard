@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from steam_prices.csv_export import write_prices_to_csv
+from csv_export import write_prices_to_csv
 
 
 class CsvExportTests(unittest.TestCase):

@@ -5,7 +5,7 @@ from unittest.mock import MagicMock, patch
 
 import requests
 
-from steam_prices.wishlist import extract_wishlist_rows, wishlist_url_for_profile
+from wishlist import extract_wishlist_rows, wishlist_url_for_profile
 
 
 def make_response(
@@ -54,7 +54,7 @@ class WishlistApiTests(unittest.TestCase):
             ),
         ]
 
-        with patch("steam_prices.wishlist.requests.Session", return_value=self.session):
+        with patch("wishlist.requests.Session", return_value=self.session):
             rows = extract_wishlist_rows(
                 wishlist_url_for_profile("https://steamcommunity.com/id/example/")
             )
@@ -89,7 +89,7 @@ class WishlistApiTests(unittest.TestCase):
         ]
 
         with (
-            patch("steam_prices.wishlist.requests.Session", return_value=self.session),
+            patch("wishlist.requests.Session", return_value=self.session),
             patch("builtins.print"),
         ):
             rows = extract_wishlist_rows(
@@ -111,7 +111,7 @@ class WishlistApiTests(unittest.TestCase):
 
     def test_passes_selected_country_to_wishlist_api(self) -> None:
         self.session.get.return_value = make_response(200, payload=[])
-        with patch("steam_prices.wishlist.requests.Session", return_value=self.session):
+        with patch("wishlist.requests.Session", return_value=self.session):
             extract_wishlist_rows(
                 wishlist_url_for_profile("76561198012345678"), country_code="US"
             )
@@ -126,7 +126,7 @@ class WishlistApiTests(unittest.TestCase):
         ]
 
         with (
-            patch("steam_prices.wishlist.requests.Session", return_value=self.session),
+            patch("wishlist.requests.Session", return_value=self.session),
             self.assertRaisesRegex(TypeError, "invalid data format"),
         ):
             extract_wishlist_rows(

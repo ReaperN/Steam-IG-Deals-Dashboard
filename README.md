@@ -137,9 +137,10 @@ and additional Instant Gaming fees are not considered.
 
 ## CSV and Dashboard
 
-When running from Python, `steam_prices.csv` is saved in the project directory;
-the EXE saves it next to the executable. A successful export replaces an
-existing results file. If a request or export fails, the existing file is
+When running from a source checkout, `steam_prices.csv` is saved in the project
+directory. A regular Python package installation uses the current working
+directory; the EXE saves it next to the executable. A successful export replaces
+an existing results file. If a request or export fails, the existing file is
 preserved. The dashboard then displays Steam prices, Instant Gaming prices,
 cheaper offers, and savings. If either comparison price is missing, `IG better`
 is empty and the dashboard displays `—`. External text and price fields are
@@ -215,9 +216,9 @@ python -m pip install -e ".[dev,build]"
 Before submitting changes or pull requests, run the same checks as CI:
 
 ```powershell
-python -m compileall -q main.py show_csv.py src tests
-python -m ruff format --check main.py show_csv.py src tests
-python -m ruff check main.py show_csv.py src tests
+python -m compileall -q main.py show_csv.py src scripts tests
+python -m ruff format --check main.py show_csv.py src scripts tests
+python -m ruff check main.py show_csv.py src scripts tests
 python -m pyright
 python -m pytest
 ```
@@ -225,16 +226,44 @@ python -m pytest
 The tests use mocks and do not require a Steam profile or access to
 SteamWishlistCalculator.com or Instant Gaming. CI checks Python 3.10 and 3.13.
 
+### Debugging in VS Code
+
+Install the Python and Python Debugger extensions and set up the project
+environment as described above. The workspace suggests `.venv` as the Python
+environment; if an interpreter is already selected, choose the project
+environment using **Python: Select Interpreter**.
+
+In **Run and Debug**, select **Scraper**, **Dashboard**, or **Current File**
+and press F5. The scraper prompts for a profile unless `STEAM_PROFILE_URL` is
+set. The dashboard opens the default CSV, which must already exist.
+
 ## Project Layout
 
 | Path | Purpose |
 | --- | --- |
 | `main.py` | Wishlist scan and dashboard entry point |
 | `show_csv.py` | Open an existing CSV in the dashboard |
-| `src/steam_prices/` | Wishlist, price matching, CSV export, and dashboard modules |
+| `src/` | Wishlist, price matching, CSV export, and dashboard modules |
 | `tests/` | Automated tests using mocked responses |
 | `build.ps1` | Build and check the Windows EXE |
 | `.github/workflows/ci.yml` | GitHub Actions quality checks |
+| `.github/workflows/release.yml` | Tagged Windows release automation |
+| `.github/dependabot.yml` | Weekly Python dependency and GitHub Actions updates |
+| `.vscode/` | VS Code environment and debugger configuration |
+| `scripts/package_release.py` | Package the EXE, license notices, and checksum |
+| `scripts/release_notes.py` | Extract release notes from the changelog |
+
+The Python modules now live directly under `src/`; imports using the previous
+`steam_prices` package name need to be updated. Reinstall the project after
+updating an existing source checkout.
+
+## Community and Security
+
+- [Contributing](CONTRIBUTING.md)
+- [Code of Conduct](CODE_OF_CONDUCT.md)
+- [Security Policy](SECURITY.md)
+- [Threat Model](THREAT_MODEL.md)
+- [Changelog](CHANGELOG.md)
 
 ## License
 

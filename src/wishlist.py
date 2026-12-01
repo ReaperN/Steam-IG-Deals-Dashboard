@@ -1,4 +1,4 @@
-"""Steam profile normalization and public wishlist extraction helpers."""
+"""Steam profile normalization and public wishlist extraction."""
 
 import re
 import time
@@ -46,7 +46,7 @@ def wishlist_url_for_profile(profile_url: str) -> str:
 
     profile_type, identifier = segments
     if profile_type.lower() == "profiles" and not re.fullmatch(r"\d{17}", identifier):
-        raise ValueError("Die Steam-ID in /profiles/ muss aus 17 Ziffern bestehen.")
+        raise ValueError("The Steam ID in /profiles/ must contain 17 digits.")
     if not identifier or "/" in identifier:
         raise ValueError("The Steam profile URL does not contain a valid identifier.")
 

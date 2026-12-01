@@ -1,12 +1,13 @@
 """CSV serialization for Steam and Instant Gaming price comparisons."""
 
 import csv
+import sys
 import tempfile
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import TypeAlias
 
-from .pricing import parse_price
+from pricing import parse_price
 
 CsvRow: TypeAlias = Mapping[str, str] | tuple[str, ...]
 
@@ -25,6 +26,17 @@ FIELDNAMES = [
 ]
 
 FORMULA_PREFIXES = ("=", "+", "-", "@")
+
+
+def default_csv_path() -> Path:
+    """Choose a shared default path for source, installed and frozen runs."""
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent / "steam_prices.csv"
+    module_dir = Path(__file__).resolve().parent
+    project_dir = module_dir.parent
+    if module_dir.name == "src" and (project_dir / "pyproject.toml").is_file():
+        return project_dir / "steam_prices.csv"
+    return Path.cwd() / "steam_prices.csv"
 
 
 def sanitize_csv_text(value: str) -> str:

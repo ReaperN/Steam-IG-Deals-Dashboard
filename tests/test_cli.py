@@ -7,10 +7,48 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from steam_prices import cli
+import cli
+import csv_export
+import dashboard
 
 
 class CliTests(unittest.TestCase):
+    def test_default_csv_paths_remain_at_project_root(self) -> None:
+        expected = Path(__file__).resolve().parents[1] / "steam_prices.csv"
+        with (
+            patch.object(cli.sys, "frozen", False, create=True),
+            patch.object(Path, "cwd", return_value=Path(tempfile.gettempdir())),
+        ):
+            self.assertEqual(cli.default_output_path(), expected)
+        self.assertEqual(dashboard.DEFAULT_CSV, expected)
+
+    def test_installed_default_csv_path_uses_working_directory(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            installed_module = root / "site-packages" / "csv_export.py"
+            working_dir = root / "working"
+            with (
+                patch.object(csv_export.sys, "frozen", False, create=True),
+                patch.object(csv_export, "__file__", str(installed_module)),
+                patch.object(Path, "cwd", return_value=working_dir),
+            ):
+                self.assertEqual(
+                    cli.default_output_path(), working_dir / "steam_prices.csv"
+                )
+                self.assertEqual(
+                    dashboard.default_csv_path(), working_dir / "steam_prices.csv"
+                )
+
+    def test_frozen_default_csv_path_is_next_to_executable(self) -> None:
+        executable = Path(tempfile.gettempdir()) / "app" / "SteamDealDashboard.exe"
+        with (
+            patch.object(csv_export.sys, "frozen", True, create=True),
+            patch.object(csv_export.sys, "executable", str(executable)),
+        ):
+            expected = executable.resolve().parent / "steam_prices.csv"
+            self.assertEqual(cli.default_output_path(), expected)
+            self.assertEqual(dashboard.default_csv_path(), expected)
+
     def test_handles_redirected_output_with_limited_encoding(self) -> None:
         def scrape_with_unicode(*_args: object, **_kwargs: object) -> Path:
             print("📋 東京")
@@ -59,6 +97,15 @@ class CliTests(unittest.TestCase):
         scrape.assert_called_once_with(
             "example", cli.DEFAULT_OUTPUT_PATH, country_code="US", currency="USD"
         )
+
+    def test_explicit_output_overrides_default(self) -> None:
+        output_path = Path("custom-prices.csv")
+        with (
+            patch.object(cli, "scrape_prices", return_value=output_path) as scrape,
+            patch.object(cli, "launch_dashboard"),
+        ):
+            cli.main(["--profile-url", "example", "--output", str(output_path)])
+        self.assertEqual(scrape.call_args.args[1], output_path.resolve())
 
     def test_scrape_uses_region_and_currency_through_export(self) -> None:
         rows = [
