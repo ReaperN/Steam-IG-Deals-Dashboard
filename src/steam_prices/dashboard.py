@@ -1,0 +1,600 @@
+"""Tkinter dashboard for exploring exported wishlist price comparisons."""
+
+import csv
+import ctypes
+import re
+import sys
+import tkinter as tk
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from tkinter import filedialog, messagebox, ttk
+from typing import ClassVar, Protocol, cast
+
+DEFAULT_CSV = (
+    Path(sys.executable).resolve().parent / "steam_prices.csv"
+    if getattr(sys, "frozen", False)
+    else Path(__file__).resolve().parents[2] / "steam_prices.csv"
+)
+
+BACKGROUND = "#11151B"
+PANEL = "#191F28"
+PANEL_HIGHLIGHT = "#202834"
+TEXT = "#E8EDF4"
+MUTED = "#93A0B1"
+ACCENT = "#8798F7"
+GREEN = "#48D6A0"
+RED = "#F17D83"
+
+
+class ScrollableTree(Protocol):
+    """Tree-view operations required by the dashboard scrollbars."""
+
+    def yview(self, *args: str) -> None: ...
+
+    def xview(self, *args: str) -> None: ...
+
+
+def _read_csv_with_encoding(path: Path, encoding: str) -> list[dict[str, str]]:
+    with path.open("r", encoding=encoding, newline="") as handle:
+        reader = csv.DictReader(handle)
+        rows: list[dict[str, str]] = []
+        for row in reader:
+            cleaned_row: dict[str, str] = {}
+            for key, value in row.items():
+                if key is None:
+                    continue
+                cleaned_row[key] = value.strip() if isinstance(value, str) else ""
+            rows.append(cleaned_row)
+        return rows
+
+
+def read_csv(path: Path) -> list[dict[str, str]]:
+    """Read CSV rows, trying common Windows and UTF-8 encodings."""
+    for encoding in ("utf-8-sig", "cp1252"):
+        try:
+            return _read_csv_with_encoding(path, encoding)
+        except UnicodeDecodeError:
+            continue
+    return _read_csv_with_encoding(path, "latin-1")
+
+
+def normalize(value: str | None) -> str:
+    """Replace missing or whitespace-only cell values with a display dash."""
+    if value is None:
+        return "—"
+    value = value.strip()
+    if not value:
+        return "—"
+    return value
+
+
+def parse_number(value: str) -> float | None:
+    """Parse localized currency or percentage text into a numeric value."""
+    value = value.strip().replace("\xa0", "").replace(" ", "")
+    if value.casefold() in {"free", "freetoplay", "kostenlos"}:
+        return 0.0
+    value = value.replace("€", "").replace("%", "")
+    if not value:
+        return None
+    if "," in value and "." in value:
+        if value.rfind(",") > value.rfind("."):
+            value = value.replace(".", "").replace(",", ".")
+        else:
+            value = value.replace(",", "")
+    else:
+        value = value.replace(",", ".")
+    match = re.search(r"-?\d+(?:\.\d+)?", value)
+    if match is None:
+        return None
+    try:
+        return float(match.group())
+    except ValueError:
+        return None
+
+
+def comparison_display(
+    ig_price: str, steam_price: str, cheaper: bool
+) -> tuple[str, str]:
+    """Display an unknown comparison when either price is unavailable."""
+    ig_value = parse_number(ig_price)
+    steam_value = parse_number(steam_price)
+    if ig_value is None:
+        return "—", "not_found"
+    if steam_value is None:
+        return "—", ""
+    if cheaper:
+        return "Ja", "cheaper"
+    return "Nein", "higher" if ig_value > steam_value else ""
+
+
+def horizontal_scrollbar_needed(
+    column_widths: Sequence[int], viewport_width: int
+) -> bool:
+    """Return whether the columns overflow a usable viewport."""
+    return viewport_width > 1 and sum(column_widths) > viewport_width
+
+
+def calculate_metrics(rows: Sequence[Mapping[str, str]]) -> dict[str, tuple[str, str]]:
+    """Calculate the summary-card values displayed above the results table."""
+    ig_savings = [
+        (row, amount)
+        for row in rows
+        if (amount := parse_number(row.get("Ersparnis Instant Gaming relativ %", "")))
+        is not None
+    ]
+    cheaper_count = sum(
+        row.get("IG better", "").strip().casefold() in {"true", "1", "yes", "ja"}
+        for row in rows
+    )
+    average_savings = (
+        sum(amount for _, amount in ig_savings) / len(ig_savings)
+        if ig_savings
+        else None
+    )
+    best_deal = max(
+        (entry for entry in ig_savings if entry[1] > 0),
+        key=lambda entry: entry[1],
+        default=None,
+    )
+
+    return {
+        "games": (str(len(rows)), "Titel in deiner Liste"),
+        "cheaper": (str(cheaper_count), "bei Instant Gaming günstiger"),
+        "average": (
+            f"{average_savings:.1f}%" if average_savings is not None else "—",
+            "durchschnittliche IG-Ersparnis",
+        ),
+        "best": (
+            f"{best_deal[1]:.1f}%" if best_deal is not None else "—",
+            best_deal[0].get("Game Name", "") if best_deal else "Kein IG-Angebot",
+        ),
+    }
+
+
+class PriceDashboard(tk.Tk):
+    """Interactive dashboard for filtering and sorting exported price rows."""
+
+    columns: ClassVar[tuple[str, ...]] = (
+        "Game Name",
+        "Steam Price",
+        "Original Steam Price",
+        "Instant Gaming Price",
+        "IG better",
+        "Ersparnis absolut",
+        "Ersparnis Instant Gaming relativ %",
+    )
+    labels: ClassVar[dict[str, str]] = {
+        "Game Name": "Spiel",
+        "Steam Price": "Steam aktuell",
+        "Original Steam Price": "Steam vorher",
+        "Instant Gaming Price": "Instant Gaming",
+        "IG better": "IG günstiger",
+        "Ersparnis absolut": "Ersparnis",
+        "Ersparnis Instant Gaming relativ %": "IG-Rabatt",
+    }
+    numeric_columns: ClassVar[frozenset[str]] = frozenset(
+        {
+            "Steam Price",
+            "Original Steam Price",
+            "Instant Gaming Price",
+            "Ersparnis absolut",
+            "Ersparnis Instant Gaming relativ %",
+        }
+    )
+
+    def __init__(self, csv_path: Path) -> None:
+        super().__init__()
+        self.csv_path = csv_path
+        self.rows: list[dict[str, str]] = []
+        self.sort_column: str | None = None
+        self.sort_reverse = False
+        self.horizontal_scrollbar_visible = False
+        self.horizontal_update_id: str | None = None
+        self.metric_values: dict[str, tk.Label] = {}
+        self.metric_details: dict[str, tk.Label] = {}
+
+        self.title("Steam Preis-Dashboard")
+        self.geometry("1180x760")
+        self.minsize(850, 580)
+        self.configure(bg=BACKGROUND)
+        self._configure_styles()
+        self._build_ui()
+        self._load_csv(csv_path)
+
+    def _configure_styles(self) -> None:
+        style = ttk.Style(self)
+        style.theme_use("clam")
+        style.configure(
+            "Treeview",
+            background=PANEL,
+            fieldbackground=PANEL,
+            foreground=TEXT,
+            rowheight=34,
+            borderwidth=0,
+            font=("Segoe UI", 10),
+        )
+        style.configure(
+            "Treeview.Heading",
+            background=PANEL_HIGHLIGHT,
+            foreground=MUTED,
+            font=("Segoe UI Semibold", 9),
+            borderwidth=0,
+            padding=(10, 10),
+        )
+        style.map(
+            "Treeview",
+            background=[("selected", "#303A4A")],
+            foreground=[("selected", TEXT)],
+        )
+        style.configure(
+            "TCombobox",
+            fieldbackground=PANEL_HIGHLIGHT,
+            background=PANEL_HIGHLIGHT,
+            foreground=TEXT,
+            arrowcolor=TEXT,
+            padding=8,
+        )
+        style.map(
+            "TCombobox",
+            fieldbackground=[("readonly", PANEL_HIGHLIGHT)],
+            foreground=[("readonly", TEXT)],
+        )
+        style.configure(
+            "TButton",
+            background=PANEL_HIGHLIGHT,
+            foreground=TEXT,
+            padding=(14, 9),
+            borderwidth=0,
+            font=("Segoe UI Semibold", 9),
+        )
+        style.map("TButton", background=[("active", "#303A4A")])
+        style.configure(
+            "Vertical.TScrollbar",
+            background=PANEL_HIGHLIGHT,
+            troughcolor=PANEL,
+            borderwidth=0,
+            arrowsize=12,
+        )
+        style.configure(
+            "Horizontal.TScrollbar",
+            background=PANEL_HIGHLIGHT,
+            troughcolor=PANEL,
+            borderwidth=0,
+            arrowsize=12,
+        )
+
+    def _build_ui(self) -> None:
+        content = tk.Frame(self, bg=BACKGROUND)
+        content.pack(fill="both", expand=True, padx=28, pady=24)
+        content.grid_columnconfigure(0, weight=1)
+        content.grid_rowconfigure(3, weight=1)
+
+        header = tk.Frame(content, bg=BACKGROUND)
+        header.grid(row=0, column=0, sticky="ew", pady=(0, 22))
+        header.grid_columnconfigure(0, weight=1)
+        tk.Label(
+            header,
+            text="Steam Deal Dashboard",
+            bg=BACKGROUND,
+            fg=TEXT,
+            font=("Segoe UI Semibold", 23),
+        ).grid(row=0, column=0, sticky="w")
+        tk.Label(
+            header,
+            text="Preise und Ersparnisse deiner Wishlist auf einen Blick",
+            bg=BACKGROUND,
+            fg=MUTED,
+            font=("Segoe UI", 10),
+        ).grid(row=1, column=0, sticky="w", pady=(4, 0))
+        ttk.Button(header, text="CSV öffnen", command=self._choose_csv).grid(
+            row=0, column=1, rowspan=2, sticky="e"
+        )
+
+        cards = tk.Frame(content, bg=BACKGROUND)
+        cards.grid(row=1, column=0, sticky="ew", pady=(0, 20))
+        for column in range(4):
+            cards.grid_columnconfigure(column, weight=1, uniform="metric")
+        for column, (key, title) in enumerate(
+            (
+                ("games", "WISHLIST"),
+                ("cheaper", "IG GÜNSTIGER"),
+                ("average", "Ø ERSPARNIS"),
+                ("best", "BESTES ANGEBOT"),
+            )
+        ):
+            self._create_metric_card(cards, column, key, title)
+
+        toolbar = tk.Frame(content, bg=BACKGROUND)
+        toolbar.grid(row=2, column=0, sticky="ew", pady=(0, 12))
+        toolbar.grid_columnconfigure(0, weight=1)
+        self.search_var = tk.StringVar()
+        self.search_var.trace_add("write", self._on_filter_change)
+        self.search = tk.Entry(
+            toolbar,
+            textvariable=self.search_var,
+            bg=PANEL_HIGHLIGHT,
+            fg=TEXT,
+            insertbackground=TEXT,
+            relief="flat",
+            font=("Segoe UI", 10),
+        )
+        self.search.grid(row=0, column=0, sticky="ew", ipady=9, padx=(0, 12))
+        self.bind("<Button-1>", self.clear_empty_search_focus, add="+")
+        self.filter_var = tk.StringVar(value="Alle Spiele")
+        self.filter_var.trace_add("write", self._on_filter_change)
+        ttk.Combobox(
+            toolbar,
+            textvariable=self.filter_var,
+            state="readonly",
+            values=("Alle Spiele", "IG günstiger", "IG-Preis vorhanden"),
+            width=22,
+        ).grid(row=0, column=1, sticky="e")
+
+        table_panel = tk.Frame(content, bg=PANEL, highlightthickness=1)
+        table_panel.configure(highlightbackground="#252D38")
+        table_panel.grid(row=3, column=0, sticky="nsew")
+        table_panel.grid_rowconfigure(0, weight=1)
+        table_panel.grid_columnconfigure(0, weight=1)
+        self.tree = ttk.Treeview(
+            table_panel,
+            columns=self.columns,
+            show="headings",
+            selectmode="browse",
+        )
+        for column in self.columns:
+            self.tree.heading(
+                column,
+                text=self.labels[column],
+                command=lambda selected=column: self._sort_by(selected),
+            )
+            self.tree.column(
+                column,
+                width=240 if column == "Game Name" else 135,
+                minwidth=110,
+                anchor="w" if column == "Game Name" else "center",
+                stretch=column == "Game Name",
+            )
+        self.tree.tag_configure("cheaper", foreground=GREEN)
+        self.tree.tag_configure("higher", foreground=RED)
+        self.tree.tag_configure("not_found", foreground=MUTED)
+        scrollable_tree = cast(ScrollableTree, self.tree)
+        vertical = ttk.Scrollbar(
+            table_panel,
+            orient="vertical",
+            command=scrollable_tree.yview,
+        )
+        self.horizontal_scrollbar = ttk.Scrollbar(
+            table_panel,
+            orient="horizontal",
+            command=scrollable_tree.xview,
+        )
+        self.tree.configure(
+            yscrollcommand=vertical.set,
+            xscrollcommand=self.horizontal_scrollbar.set,
+        )
+        self.tree.grid(row=0, column=0, sticky="nsew")
+        vertical.grid(row=0, column=1, sticky="ns")
+        self.tree.bind("<Configure>", self._schedule_horizontal_scrollbar_update)
+        self.after_idle(self._update_horizontal_scrollbar)
+
+        self.status_label = tk.Label(
+            content,
+            text="",
+            bg=BACKGROUND,
+            fg=MUTED,
+            anchor="w",
+            font=("Segoe UI", 9),
+        )
+        self.status_label.grid(row=4, column=0, sticky="ew", pady=(12, 0))
+
+    def clear_empty_search_focus(self, event: "tk.Event[tk.Misc]") -> None:
+        if (
+            event.widget is not self.search
+            and not self.search_var.get()
+            and self.focus_get() is self.search
+        ):
+            self.focus_set()
+
+    def _create_metric_card(
+        self, parent: tk.Frame, column: int, key: str, title: str
+    ) -> None:
+        card = tk.Frame(parent, bg=PANEL, padx=16, pady=15)
+        card.grid(
+            row=0, column=column, sticky="nsew", padx=(0 if column == 0 else 8, 8)
+        )
+        tk.Label(
+            card,
+            text=title,
+            bg=PANEL,
+            fg=MUTED,
+            font=("Segoe UI Semibold", 8),
+        ).pack(anchor="w")
+        value = tk.Label(
+            card,
+            text="—",
+            bg=PANEL,
+            fg=ACCENT if key == "best" else TEXT,
+            font=("Segoe UI Semibold", 21),
+        )
+        value.pack(anchor="w", pady=(8, 3))
+        detail = tk.Label(
+            card,
+            text="",
+            bg=PANEL,
+            fg=MUTED,
+            font=("Segoe UI", 9),
+            anchor="w",
+            justify="left",
+        )
+        detail.pack(anchor="w")
+        self.metric_values[key] = value
+        self.metric_details[key] = detail
+
+    def _choose_csv(self) -> None:
+        selected = filedialog.askopenfilename(
+            title="Preisdaten auswählen",
+            initialdir=self.csv_path.parent,
+            filetypes=(("CSV-Dateien", "*.csv"), ("Alle Dateien", "*.*")),
+        )
+        if selected:
+            self._load_csv(Path(selected))
+
+    def _load_csv(self, path: Path) -> None:
+        try:
+            rows = read_csv(path)
+        except (OSError, csv.Error, ValueError) as exc:
+            messagebox.showerror(
+                "CSV konnte nicht geladen werden", str(exc), parent=self
+            )
+            self.status_label.configure(text=f"Fehler beim Öffnen von {path.name}")
+            return
+
+        self.csv_path = path
+        self.rows = rows
+        self.sort_column = None
+        self._render()
+        self.status_label.configure(text=f"{len(rows)} Spiele · {path.name}", fg=MUTED)
+
+    def _render(self) -> None:
+        for key, (value, detail) in calculate_metrics(self.rows).items():
+            self.metric_values[key].configure(text=value)
+            self.metric_details[key].configure(text=detail)
+        self._render_table()
+
+    def _render_table(self) -> None:
+        query = self.search_var.get().strip().casefold()
+        selected_filter = self.filter_var.get()
+        visible_rows = [
+            row
+            for row in self.rows
+            if query in row.get("Game Name", "").casefold()
+            and (
+                selected_filter != "IG günstiger"
+                or row.get("IG better", "").casefold() == "true"
+            )
+            and (
+                selected_filter != "IG-Preis vorhanden"
+                or parse_number(row.get("Instant Gaming Price", "")) is not None
+            )
+        ]
+        if self.sort_column is not None:
+            column = self.sort_column
+            if column in self.numeric_columns:
+                visible_rows.sort(
+                    key=lambda row: (
+                        parse_number(row.get(column, "")) is None,
+                        parse_number(row.get(column, "")) or 0,
+                    ),
+                    reverse=self.sort_reverse,
+                )
+            else:
+                visible_rows.sort(
+                    key=lambda row: row.get(column, "").casefold(),
+                    reverse=self.sort_reverse,
+                )
+
+        self.tree.delete(*self.tree.get_children())
+        for index, row in enumerate(visible_rows):
+            ig_price = row.get("Instant Gaming Price", "")
+            cheaper = row.get("IG better", "").casefold() == "true"
+            comparison, tag = comparison_display(
+                ig_price, row.get("Steam Price", ""), cheaper
+            )
+            values = (
+                normalize(row.get("Game Name", "")),
+                normalize(row.get("Steam Price", "")),
+                normalize(row.get("Original Steam Price", "")),
+                normalize(ig_price),
+                comparison,
+                normalize(row.get("Ersparnis absolut", "")),
+                normalize(row.get("Ersparnis Instant Gaming relativ %", "")),
+            )
+            self.tree.insert("", "end", iid=str(index), values=values, tags=(tag,))
+
+        self.status_label.configure(
+            text=(
+                f"{len(visible_rows)} von {len(self.rows)} Spielen · "
+                f"{self.csv_path.name}"
+            )
+        )
+        self._schedule_horizontal_scrollbar_update()
+
+    def _schedule_horizontal_scrollbar_update(self, _: object | None = None) -> None:
+        if self.horizontal_update_id is None:
+            self.horizontal_update_id = self.after_idle(
+                self._update_horizontal_scrollbar
+            )
+
+    def _update_horizontal_scrollbar(self) -> None:
+        self.horizontal_update_id = None
+        available_width = self.tree.winfo_width()
+        if available_width <= 1:
+            return
+
+        needs_scrollbar = horizontal_scrollbar_needed(
+            [int(self.tree.column(column, "width")) for column in self.columns],
+            available_width,
+        )
+        if needs_scrollbar == self.horizontal_scrollbar_visible:
+            return
+
+        if needs_scrollbar:
+            self.horizontal_scrollbar.grid(row=1, column=0, sticky="ew")
+        else:
+            self.horizontal_scrollbar.grid_remove()
+        self.horizontal_scrollbar_visible = needs_scrollbar
+
+    def _sort_by(self, column: str) -> None:
+        if self.sort_column == column:
+            self.sort_reverse = not self.sort_reverse
+        else:
+            self.sort_column = column
+            self.sort_reverse = False
+        self._render_table()
+
+    def _on_filter_change(self, *_: str) -> None:
+        self._render_table()
+
+
+def launch_dashboard(csv_path: Path) -> None:
+    """Create the dashboard and run its Tk event loop."""
+    dashboard = PriceDashboard(csv_path)
+    if _should_detach_console():
+        # Allow Tk to paint the window before detaching the launcher console.
+        dashboard.after(250, _detach_console)
+    dashboard.mainloop()
+
+
+def _should_detach_console() -> bool:
+    """Return whether this Windows launch should detach its console after startup."""
+    return sys.platform == "win32" and getattr(sys, "frozen", False)
+
+
+def _detach_console() -> None:
+    """Detach a packaged Windows launch from its console after the GUI appears."""
+    if not _should_detach_console():
+        return
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    get_console_window = kernel32.GetConsoleWindow
+    get_console_window.restype = ctypes.c_void_p
+    free_console = kernel32.FreeConsole
+    free_console.restype = ctypes.c_int
+
+    if not get_console_window():
+        return
+
+    sys.stdout.flush()
+    sys.stderr.flush()
+    if not free_console():
+        raise ctypes.WinError(ctypes.get_last_error())
+
+
+def main() -> None:
+    """Open the dashboard for the supplied CSV or the default output file."""
+    csv_path = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else DEFAULT_CSV
+    launch_dashboard(csv_path)
+
+
+if __name__ == "__main__":
+    main()

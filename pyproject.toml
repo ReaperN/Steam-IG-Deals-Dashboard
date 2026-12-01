@@ -1,0 +1,42 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "steam-deal-dashboard"
+version = "0.1.0"
+description = "Compare Steam wishlist prices and view them in a dashboard."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "requests>=2.31",
+]
+
+[project.optional-dependencies]
+build = ["pyinstaller"]
+dev = ["pytest>=8.0", "pyright>=1.1.390", "ruff>=0.9"]
+
+[project.scripts]
+steam-deal-scraper = "steam_prices.cli:main"
+steam-deal-dashboard = "steam_prices.dashboard:main"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+pythonpath = ["src"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pyright]
+include = ["main.py", "show_csv.py", "src", "tests"]
+typeCheckingMode = "strict"
+extraPaths = ["src"]
+pythonVersion = "3.10"
+
+[tool.ruff]
+line-length = 88
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I"]
