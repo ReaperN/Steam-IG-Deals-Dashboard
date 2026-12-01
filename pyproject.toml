@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "steam-deal-dashboard"
-version = "0.2.0"
+version = "0.3.0"
 description = "Compare Steam wishlist prices and view them in a dashboard."
 readme = "README.md"
 requires-python = ">=3.10"
