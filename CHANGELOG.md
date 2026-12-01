@@ -5,6 +5,8 @@ and uses [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
+## [0.3.0] - 2026-12-01
+
 ### Added
 
 - Dependabot, community and security documentation, and VS Code configurations.
@@ -12,7 +14,8 @@ and uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
-- Flattened the Python modules directly under `src`.
+- Flattened the Python modules directly under `src`; imports using the former
+  `steam_prices` package name must be updated.
 - Use the working directory for the default CSV in regular package installations.
 
 ### Fixed
@@ -35,5 +38,6 @@ and uses [Semantic Versioning](https://semver.org/).
 
 - Initial Windows release with a standalone EXE and license notices.
 
+[0.3.0]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/tag/v0.3.0
 [0.2.0]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/tag/v0.2.0
 [0.1.0]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/tag/v0.1.0
