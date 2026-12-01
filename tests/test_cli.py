@@ -81,7 +81,7 @@ class CliTests(unittest.TestCase):
 
         self.assertEqual(wishlist.call_args.kwargs["country_code"], "US")
         self.assertEqual(get_price.call_args.kwargs["currency"], "USD")
-        self.assertEqual(row["Ersparnis absolut"], "10.00 USD")
+        self.assertEqual(row["Overall Savings"], "10.00 USD")
 
     def test_incompatible_steam_currency_fails_before_store_requests(self) -> None:
         rows = [
@@ -94,7 +94,7 @@ class CliTests(unittest.TestCase):
         ):
             output_path = Path(directory) / "prices.csv"
             output_path.write_text("existing", encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "Währung"):
+            with self.assertRaisesRegex(ValueError, "currency"):
                 cli.scrape_prices(
                     "example", output_path, country_code="US", currency="EUR"
                 )
@@ -136,9 +136,7 @@ class CliTests(unittest.TestCase):
         ):
             cli.main(["--profile-url", "https://example.com/"])
 
-        input_prompt.assert_called_once_with(
-            "Drücke Enter, um das Fenster zu schließen..."
-        )
+        input_prompt.assert_called_once_with("Press Enter to close the window...")
 
 
 if __name__ == "__main__":

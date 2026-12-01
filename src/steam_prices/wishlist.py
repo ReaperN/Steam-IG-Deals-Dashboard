@@ -23,7 +23,7 @@ def wishlist_url_for_profile(profile_url: str) -> str:
     """
     value = profile_url.strip()
     if not value:
-        raise ValueError("Die Steam-Profil-URL darf nicht leer sein.")
+        raise ValueError("The Steam profile URL must not be empty.")
 
     if re.fullmatch(r"[A-Za-z0-9_-]+", value):
         return f"{STEAM_WISHLIST_CALCULATOR_URL}/{quote(value, safe='')}"
@@ -36,21 +36,19 @@ def wishlist_url_for_profile(profile_url: str) -> str:
         "steamcommunity.com",
         "www.steamcommunity.com",
     }:
-        raise ValueError(
-            "Bitte eine Steam-Profil-URL oder eine Profilkennung wie NAME angeben."
-        )
+        raise ValueError("Provide a Steam profile URL or an identifier such as NAME.")
 
     segments = [unquote(segment) for segment in parsed.path.split("/") if segment]
     if len(segments) != 2 or segments[0].lower() not in {"id", "profiles"}:
         raise ValueError(
-            "Die Profil-URL muss /id/NAME/ oder /profiles/STEAMID64/ enthalten."
+            "The profile URL must contain /id/NAME/ or /profiles/STEAMID64/."
         )
 
     profile_type, identifier = segments
     if profile_type.lower() == "profiles" and not re.fullmatch(r"\d{17}", identifier):
         raise ValueError("Die Steam-ID in /profiles/ muss aus 17 Ziffern bestehen.")
     if not identifier or "/" in identifier:
-        raise ValueError("Die Steam-Profil-URL enthält keine gültige Profilkennung.")
+        raise ValueError("The Steam profile URL does not contain a valid identifier.")
 
     return f"{STEAM_WISHLIST_CALCULATOR_URL}/{quote(identifier, safe='')}"
 
@@ -62,15 +60,17 @@ def _profile_identifier_from_wishlist_url(url: str) -> str:
         "steamwishlistcalculator.com",
         "www.steamwishlistcalculator.com",
     }:
-        raise ValueError("Die Wishlist-URL gehört nicht zu SteamWishlistCalculator.")
+        raise ValueError(
+            "The wishlist URL does not belong to Steam Wishlist Calculator."
+        )
 
     segments = [unquote(segment) for segment in parsed.path.split("/") if segment]
     if len(segments) != 2 or segments[0].lower() != "wishlist":
-        raise ValueError("Die Wishlist-URL enthält keine gültige Profilkennung.")
+        raise ValueError("The wishlist URL does not contain a valid identifier.")
 
     identifier = segments[1]
     if not re.fullmatch(r"[A-Za-z0-9_-]+", identifier):
-        raise ValueError("Die Wishlist-URL enthält keine gültige Profilkennung.")
+        raise ValueError("The wishlist URL does not contain a valid identifier.")
     return identifier
 
 
@@ -94,7 +94,7 @@ def _get_api_response(
 
         time.sleep(REQUEST_DELAY_SECONDS)
 
-    raise RuntimeError("Die Wishlist-API konnte nicht erreicht werden.")
+    raise RuntimeError("The wishlist API could not be reached.")
 
 
 def _resolve_steam_id(session: requests.Session, identifier: str) -> str:
@@ -110,22 +110,20 @@ def _resolve_steam_id(session: requests.Session, identifier: str) -> str:
     response.raise_for_status()
     steam_id = response.text.strip()
     if not re.fullmatch(r"\d{17}", steam_id):
-        raise ValueError(
-            "Die Vanity-URL konnte nicht in eine Steam-ID aufgelöst werden."
-        )
+        raise ValueError("The vanity URL could not be resolved to a Steam ID.")
     return steam_id
 
 
 def _rows_from_api_payload(payload: object) -> list[dict[str, str]]:
     """Validate API wishlist items and map them to the CSV input schema."""
     if not isinstance(payload, list):
-        raise TypeError("Die Wishlist-API hat ein ungültiges Datenformat geliefert.")
+        raise TypeError("The wishlist API returned an invalid data format.")
 
     rows: list[dict[str, str]] = []
     seen_titles: set[str] = set()
     for raw_item in cast(list[object], payload):
         if not isinstance(raw_item, dict):
-            raise TypeError("Die Wishlist-API hat einen ungültigen Eintrag geliefert.")
+            raise TypeError("The wishlist API returned an invalid item.")
 
         item = cast(dict[str, object], raw_item)
         raw_store_item = item.get("storeItem")
@@ -134,7 +132,7 @@ def _rows_from_api_payload(payload: object) -> list[dict[str, str]]:
         elif isinstance(raw_store_item, dict):
             store_item = cast(dict[str, object], raw_store_item)
         else:
-            raise TypeError("Die Wishlist-API hat ungültige Spieldaten geliefert.")
+            raise TypeError("The wishlist API returned invalid game data.")
 
         raw_purchase_option = store_item.get("bestPurchaseOption")
         if raw_purchase_option is None:
@@ -142,7 +140,7 @@ def _rows_from_api_payload(payload: object) -> list[dict[str, str]]:
         elif isinstance(raw_purchase_option, dict):
             purchase_option = cast(dict[str, object], raw_purchase_option)
         else:
-            raise TypeError("Die Wishlist-API hat ungültige Preisdaten geliefert.")
+            raise TypeError("The wishlist API returned invalid price data.")
 
         raw_title = store_item.get("name")
         title = (
@@ -186,7 +184,7 @@ def extract_wishlist_rows(
     identifier = _profile_identifier_from_wishlist_url(url)
     country_code = country_code.upper()
     if not re.fullmatch(r"[A-Z]{2}", country_code):
-        raise ValueError("Der Ländercode muss aus zwei Buchstaben bestehen.")
+        raise ValueError("The country code must consist of two letters.")
     with requests.Session() as session:
         steam_id = _resolve_steam_id(session, identifier)
         response = _get_api_response(
@@ -200,8 +198,8 @@ def extract_wishlist_rows(
             and response.text.strip().lower() == "wishlist empty or private"
         ):
             print(
-                "⚠️ Die Wishlist ist leer oder privat. Bitte eine öffentliche Wishlist "
-                "mit einem gültigen Steam-Profil verwenden."
+                "⚠️ The wishlist is empty or private. Use a public wishlist "
+                "with a valid Steam profile."
             )
             return []
 
@@ -209,7 +207,5 @@ def extract_wishlist_rows(
         try:
             payload = response.json()
         except ValueError as exc:
-            raise ValueError(
-                "Die Wishlist-API hat keine gültige JSON-Antwort geliefert."
-            ) from exc
+            raise ValueError("The wishlist API did not return valid JSON.") from exc
         return _rows_from_api_payload(payload)

@@ -21,8 +21,8 @@ class CsvExportTests(unittest.TestCase):
 
         self.assertEqual(row["Game Name"], "Example Game")
         self.assertEqual(row["IG better"], "True")
-        self.assertEqual(row["Ersparnis absolut"], "10.00€")
-        self.assertEqual(row["Ersparnis absolut %"], "40.00%")
+        self.assertEqual(row["Overall Savings"], "10.00€")
+        self.assertEqual(row["Overall Savings %"], "40.00%")
 
     def test_sanitizes_formula_like_external_fields(self) -> None:
         unsafe_values = ("=1+1", "+1+1", "-1+1", "@SUM(A1:A2)", " \t=1+1")
@@ -53,7 +53,7 @@ class CsvExportTests(unittest.TestCase):
                 row = next(csv.DictReader(handle))
 
         self.assertEqual(row["IG better"], "False")
-        self.assertEqual(row["Ersparnis absolut"], "0.00€")
+        self.assertEqual(row["Overall Savings"], "0.00€")
 
     def test_missing_prices_leave_comparison_unknown(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -67,7 +67,7 @@ class CsvExportTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             output_path = Path(directory) / "prices.csv"
             output_path.write_text("existing", encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "Währung"):
+            with self.assertRaisesRegex(ValueError, "currency"):
                 write_prices_to_csv(
                     [("Valid", "20.00€", "15.00€", ""), ("Bad", "$19.99", "15€", "")],
                     output_path,
@@ -87,7 +87,7 @@ class CsvExportTests(unittest.TestCase):
             with output_path.open(encoding="utf-8-sig", newline="") as handle:
                 row = next(csv.DictReader(handle))
         self.assertEqual(row["IG better"], "True")
-        self.assertEqual(row["Ersparnis absolut"], "10.00 USD")
+        self.assertEqual(row["Overall Savings"], "10.00 USD")
 
 
 if __name__ == "__main__":

@@ -43,7 +43,7 @@ def _wait_for_error_acknowledgement() -> None:
     if not getattr(sys, "frozen", False):
         return
     try:
-        input("Drücke Enter, um das Fenster zu schließen...")
+        input("Press Enter to close the window...")
     except EOFError:
         pass
 
@@ -59,14 +59,14 @@ def scrape_prices(
     wishlist_rows = extract_wishlist_rows(wishlist_url, country_code=country_code)
     if not wishlist_rows:
         raise RuntimeError(
-            "Aus der Wishlist wurden keine Spiele geladen. Ist das Profil öffentlich?"
+            "No games were loaded from the wishlist. Is the profile public?"
         )
 
     for row in wishlist_rows:
         parse_price(row["Steam Price"], currency, country_code=country_code)
         parse_price(row["Original Steam Price"], currency, country_code=country_code)
 
-    print(f"📋 Scanne {len(wishlist_rows)} Titel aus der Steam-Wishlist...")
+    print(f"📋 Scanning {len(wishlist_rows)} games from the Steam wishlist...")
     results: list[tuple[str, str, str, str]] = []
     with requests.Session() as session:
         http_session = cast(HttpSession, session)
@@ -88,7 +88,7 @@ def scrape_prices(
     saved_path = write_prices_to_csv(
         results, output_path, currency=currency, country_code=country_code
     )
-    print(f"💾 CSV gespeichert unter: {saved_path}")
+    print(f"💾 CSV saved to: {saved_path}")
     return saved_path
 
 
@@ -111,44 +111,44 @@ def main(argv: list[str] | None = None) -> None:
 def _run(argv: list[str] | None = None) -> None:
     """Parse CLI options and perform the scrape-and-dashboard workflow."""
     parser = argparse.ArgumentParser(
-        description="Steam-Wishlist-Preise mit Instant Gaming vergleichen."
+        description="Compare Steam wishlist prices with Instant Gaming."
     )
     parser.add_argument(
         "--profile-url",
         default=os.getenv("STEAM_PROFILE_URL"),
-        help="Steam-Profil-URL oder reine Profilkennung (sonst interaktive Abfrage).",
+        help="Steam profile URL or identifier (prompted if omitted).",
     )
     parser.add_argument(
         "--output",
         type=Path,
         default=DEFAULT_OUTPUT_PATH,
-        help="Pfad für die Ergebnis-CSV.",
+        help="Path to the output CSV.",
     )
     parser.add_argument(
         "--country",
         type=str.upper,
         default=COUNTRY_CODE,
-        help="Steam-Ländercode (Standard: DE).",
+        help="Steam country code (default: DE).",
     )
     parser.add_argument(
         "--currency",
         type=str.upper,
         choices=sorted(CURRENCY_SYMBOLS),
         default="EUR",
-        help="Instant-Gaming-Währung (Standard: EUR).",
+        help="Instant Gaming currency (default: EUR).",
     )
     args = parser.parse_args(argv, namespace=CliArguments())
     if not re.fullmatch(r"[A-Z]{2}", args.country):
-        parser.error("--country muss aus zwei Buchstaben bestehen.")
+        parser.error("--country must consist of two letters.")
 
     profile_url = args.profile_url
     if not profile_url:
         try:
-            profile_url = input("Steam-Profil-URL oder Profilkennung: ").strip()
+            profile_url = input("Steam profile URL or identifier: ").strip()
         except EOFError:
-            parser.error("Bitte --profile-url angeben, wenn keine Eingabe möglich ist.")
+            parser.error("Provide --profile-url when input is unavailable.")
     if not profile_url:
-        parser.error("Die Steam-Profil-URL darf nicht leer sein.")
+        parser.error("The Steam profile URL must not be empty.")
 
     try:
         output_path = scrape_prices(
@@ -164,7 +164,7 @@ def _run(argv: list[str] | None = None) -> None:
         ValueError,
         requests.RequestException,
     ) as exc:
-        print(f"❌ Durchlauf fehlgeschlagen: {exc}", file=sys.stderr)
+        print(f"❌ Run failed: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
 
     launch_dashboard(output_path)

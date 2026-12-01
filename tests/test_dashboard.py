@@ -1,5 +1,6 @@
 """Tests for dashboard startup and frozen-console detachment."""
 
+import tempfile
 import unittest
 from collections.abc import Callable
 from pathlib import Path
@@ -7,6 +8,7 @@ from tkinter import Event, Misc
 from unittest.mock import Mock, patch
 
 from steam_prices import dashboard
+from steam_prices.csv_export import write_prices_to_csv
 
 
 class DashboardTests(unittest.TestCase):
@@ -60,15 +62,77 @@ class DashboardTests(unittest.TestCase):
             dashboard.comparison_display("Not found", "20.00€", False),
             ("—", "not_found"),
         )
+        self.assertEqual(dashboard.comparison_display("20€", "20€", False), ("No", ""))
         self.assertEqual(
-            dashboard.comparison_display("20€", "20€", False), ("Nein", "")
+            dashboard.comparison_display("21€", "20€", False), ("No", "higher")
         )
         self.assertEqual(
-            dashboard.comparison_display("21€", "20€", False), ("Nein", "higher")
+            dashboard.comparison_display("19€", "20€", True), ("Yes", "cheaper")
         )
-        self.assertEqual(
-            dashboard.comparison_display("19€", "20€", True), ("Ja", "cheaper")
-        )
+
+    def test_reads_exported_english_schema_and_calculates_savings(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "prices.csv"
+            write_prices_to_csv([("Example", "20€", "15€", "25€")], path)
+            rows = dashboard.read_csv(path)
+
+        self.assertEqual(rows[0]["Overall Savings"], "10.00€")
+        self.assertEqual(rows[0]["Instant Gaming Savings %"], "40.00%")
+        metrics = dashboard.calculate_metrics(rows)
+        self.assertEqual(metrics["cheaper"][0], "1")
+        self.assertEqual(metrics["average"][0], "40.0%")
+        self.assertEqual(metrics["best"], ("40.0%", "Example"))
+
+    def test_rejects_csv_with_missing_columns(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "old.csv"
+            path.write_text(
+                "Game Name,Ersparnis absolut\nExample,10.00€\n", encoding="utf-8"
+            )
+            with self.assertRaisesRegex(ValueError, "missing required columns"):
+                dashboard.read_csv(path)
+
+    def test_english_filters_and_search_select_expected_rows(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "prices.csv"
+            write_prices_to_csv(
+                [
+                    ("Cheaper", "20€", "15€", ""),
+                    ("Higher", "20€", "25€", ""),
+                    ("Missing", "20€", "Not found", ""),
+                ],
+                path,
+            )
+            rows = dashboard.read_csv(path)
+
+        for selected, query, expected in (
+            ("All games", "", ["Cheaper", "Higher", "Missing"]),
+            ("IG cheaper", "", ["Cheaper"]),
+            ("IG price available", "", ["Cheaper", "Higher"]),
+            ("All games", "high", ["Higher"]),
+        ):
+            with self.subTest(selected=selected, query=query):
+                window = Mock(spec=dashboard.PriceDashboard)
+                window.rows = rows
+                window.search_var = Mock()
+                window.search_var.get.return_value = query
+                window.filter_var = Mock()
+                window.filter_var.get.return_value = selected
+                window.sort_column = None
+                window.tree = Mock()
+                window.tree.get_children.return_value = ()
+                window.status_label = Mock()
+                window.csv_path = path
+
+                dashboard.PriceDashboard._render_table(window)  # pyright: ignore[reportPrivateUsage]
+
+                self.assertEqual(
+                    [
+                        call.kwargs["values"][0]
+                        for call in window.tree.insert.call_args_list
+                    ],
+                    expected,
+                )
 
     def test_free_price_is_recognized_as_zero(self) -> None:
         self.assertEqual(dashboard.parse_number("Free"), 0.0)

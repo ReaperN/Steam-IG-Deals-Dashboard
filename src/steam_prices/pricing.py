@@ -49,7 +49,7 @@ ROMAN_NUMERALS: dict[str, str] = {
 HEADERS = {
     "User-Agent": "Mozilla/5.0",
     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-    "Accept-Language": "de-DE,de;q=0.9,en;q=0.8",
+    "Accept-Language": "en-US,en;q=0.9",
 }
 
 CURRENCY_SYMBOLS: dict[str, tuple[str, ...]] = {
@@ -214,7 +214,7 @@ def _get_price_with_session(
     url = "https://www.instant-gaming.com/en/search/"
     currency = currency.upper()
     if currency not in CURRENCY_SYMBOLS:
-        raise ValueError(f"Nicht unterstützte Währung: {currency}")
+        raise ValueError(f"Unsupported currency: {currency}")
     params: dict[str, str | int] = {
         "q": game,
         "ajax": 1,
@@ -224,7 +224,7 @@ def _get_price_with_session(
     response = session.get(url, params=params, headers=HEADERS, timeout=20)
     if response.status_code != 200:
         raise requests.HTTPError(
-            f"Instant Gaming hat für {game!r} HTTP {response.status_code} geliefert."
+            f"Instant Gaming returned HTTP {response.status_code} for {game!r}."
         )
     return extract_price_from_html(response.text, game, currency)
 
@@ -239,7 +239,7 @@ def parse_price(
     """Parse a price only when its marker matches the selected currency."""
     currency = currency.upper()
     if currency not in CURRENCY_SYMBOLS:
-        raise ValueError(f"Nicht unterstützte Währung: {currency}")
+        raise ValueError(f"Unsupported currency: {currency}")
     if not isinstance(value, str):
         return None
     value = value.strip()
@@ -270,7 +270,7 @@ def parse_price(
     if not match:
         if not any(char.isdigit() for char in value):
             return None
-        raise ValueError(f"Unbekannte Währung oder ungültiger Preis: {value!r}")
+        raise ValueError(f"Unknown currency or invalid price: {value!r}")
 
     marker = match.group("prefix") or match.group("suffix")
     if (
@@ -279,7 +279,7 @@ def parse_price(
         and marker.casefold().rstrip(".") == "kr"
         and (country_code or "").upper() != KRONER_COUNTRIES[currency]
     ):
-        raise ValueError(f"Mehrdeutige Währung im Steam-Preis: {value!r}")
+        raise ValueError(f"Ambiguous currency in Steam price: {value!r}")
 
     number = match.group("leading") or match.group("trailing")
     if "," in number and "." in number:

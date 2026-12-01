@@ -37,6 +37,9 @@ class InstantGamingMatchingTests(unittest.TestCase):
             session.get.call_args.kwargs["params"],
             {"q": "Hades", "ajax": 1, "type[]": "Steam", "currency": "EUR"},
         )
+        self.assertEqual(
+            session.get.call_args.kwargs["headers"]["Accept-Language"], "en-US,en;q=0.9"
+        )
 
     def test_http_failure_is_not_reported_as_missing_offer(self) -> None:
         session = Mock()
@@ -51,7 +54,7 @@ class InstantGamingMatchingTests(unittest.TestCase):
             "https://www.instant-gaming.com/1-buy-hades-pc-steam/",
             "$19.99",
         )
-        with self.assertRaisesRegex(ValueError, "Währung"):
+        with self.assertRaisesRegex(ValueError, "currency"):
             extract_price_from_html(item, "Hades")
 
     def test_selects_exact_steam_title_over_other_platforms_and_editions(self) -> None:
@@ -173,24 +176,27 @@ class PriceParsingTests(unittest.TestCase):
 
     def test_rejects_non_euro_or_ambiguous_prices(self) -> None:
         for text in ("$19.99", "19.99 USD", "19.99"):
-            with self.subTest(text=text), self.assertRaisesRegex(ValueError, "Währung"):
+            with (
+                self.subTest(text=text),
+                self.assertRaisesRegex(ValueError, "currency"),
+            ):
                 parse_price(text)
 
     def test_distinguishes_steam_dollar_currencies(self) -> None:
         self.assertEqual(parse_price("C$ 79.99", currency="CAD"), 79.99)
         self.assertEqual(parse_price("$29.99", currency="CAD", source="instant"), 29.99)
-        with self.assertRaisesRegex(ValueError, "Währung"):
+        with self.assertRaisesRegex(ValueError, "currency"):
             parse_price("$59.99", currency="CAD")
 
     def test_rejects_mismatched_currencies(self) -> None:
-        with self.assertRaisesRegex(ValueError, "Währung"):
+        with self.assertRaisesRegex(ValueError, "currency"):
             parse_price("19.99€", currency="USD")
 
     def test_ambiguous_kroner_requires_matching_steam_region(self) -> None:
         self.assertEqual(
             parse_price("100,00 kr", currency="NOK", country_code="NO"), 100.0
         )
-        with self.assertRaisesRegex(ValueError, "Währung"):
+        with self.assertRaisesRegex(ValueError, "currency"):
             parse_price("100,00 kr", currency="NOK", country_code="SE")
 
 

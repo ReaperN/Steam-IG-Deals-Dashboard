@@ -10,6 +10,8 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 from typing import ClassVar, Protocol, cast
 
+from .csv_export import FIELDNAMES
+
 DEFAULT_CSV = (
     Path(sys.executable).resolve().parent / "steam_prices.csv"
     if getattr(sys, "frozen", False)
@@ -37,6 +39,11 @@ class ScrollableTree(Protocol):
 def _read_csv_with_encoding(path: Path, encoding: str) -> list[dict[str, str]]:
     with path.open("r", encoding=encoding, newline="") as handle:
         reader = csv.DictReader(handle)
+        missing = set(FIELDNAMES) - set(reader.fieldnames or ())
+        if missing:
+            raise ValueError(
+                f"CSV is missing required columns: {', '.join(sorted(missing))}"
+            )
         rows: list[dict[str, str]] = []
         for row in reader:
             cleaned_row: dict[str, str] = {}
@@ -103,8 +110,8 @@ def comparison_display(
     if steam_value is None:
         return "—", ""
     if cheaper:
-        return "Ja", "cheaper"
-    return "Nein", "higher" if ig_value > steam_value else ""
+        return "Yes", "cheaper"
+    return "No", "higher" if ig_value > steam_value else ""
 
 
 def horizontal_scrollbar_needed(
@@ -119,8 +126,7 @@ def calculate_metrics(rows: Sequence[Mapping[str, str]]) -> dict[str, tuple[str,
     ig_savings = [
         (row, amount)
         for row in rows
-        if (amount := parse_number(row.get("Ersparnis Instant Gaming relativ %", "")))
-        is not None
+        if (amount := parse_number(row.get("Instant Gaming Savings %", ""))) is not None
     ]
     cheaper_count = sum(
         row.get("IG better", "").strip().casefold() in {"true", "1", "yes", "ja"}
@@ -138,15 +144,15 @@ def calculate_metrics(rows: Sequence[Mapping[str, str]]) -> dict[str, tuple[str,
     )
 
     return {
-        "games": (str(len(rows)), "Titel in deiner Liste"),
-        "cheaper": (str(cheaper_count), "bei Instant Gaming günstiger"),
+        "games": (str(len(rows)), "Games in your wishlist"),
+        "cheaper": (str(cheaper_count), "Cheaper on Instant Gaming"),
         "average": (
             f"{average_savings:.1f}%" if average_savings is not None else "—",
-            "durchschnittliche IG-Ersparnis",
+            "Average Instant Gaming savings",
         ),
         "best": (
             f"{best_deal[1]:.1f}%" if best_deal is not None else "—",
-            best_deal[0].get("Game Name", "") if best_deal else "Kein IG-Angebot",
+            best_deal[0].get("Game Name", "") if best_deal else "No IG offer",
         ),
     }
 
@@ -160,25 +166,25 @@ class PriceDashboard(tk.Tk):
         "Original Steam Price",
         "Instant Gaming Price",
         "IG better",
-        "Ersparnis absolut",
-        "Ersparnis Instant Gaming relativ %",
+        "Overall Savings",
+        "Instant Gaming Savings %",
     )
     labels: ClassVar[dict[str, str]] = {
-        "Game Name": "Spiel",
-        "Steam Price": "Steam aktuell",
-        "Original Steam Price": "Steam vorher",
+        "Game Name": "Game",
+        "Steam Price": "Steam current",
+        "Original Steam Price": "Steam original",
         "Instant Gaming Price": "Instant Gaming",
-        "IG better": "IG günstiger",
-        "Ersparnis absolut": "Ersparnis",
-        "Ersparnis Instant Gaming relativ %": "IG-Rabatt",
+        "IG better": "IG cheaper",
+        "Overall Savings": "Savings",
+        "Instant Gaming Savings %": "IG discount",
     }
     numeric_columns: ClassVar[frozenset[str]] = frozenset(
         {
             "Steam Price",
             "Original Steam Price",
             "Instant Gaming Price",
-            "Ersparnis absolut",
-            "Ersparnis Instant Gaming relativ %",
+            "Overall Savings",
+            "Instant Gaming Savings %",
         }
     )
 
@@ -193,7 +199,7 @@ class PriceDashboard(tk.Tk):
         self.metric_values: dict[str, tk.Label] = {}
         self.metric_details: dict[str, tk.Label] = {}
 
-        self.title("Steam Preis-Dashboard")
+        self.title("Steam Price Dashboard")
         self.geometry("1180x760")
         self.minsize(850, 580)
         self.configure(bg=BACKGROUND)
@@ -281,12 +287,12 @@ class PriceDashboard(tk.Tk):
         ).grid(row=0, column=0, sticky="w")
         tk.Label(
             header,
-            text="Preise und Ersparnisse deiner Wishlist auf einen Blick",
+            text="Your wishlist prices and savings at a glance",
             bg=BACKGROUND,
             fg=MUTED,
             font=("Segoe UI", 10),
         ).grid(row=1, column=0, sticky="w", pady=(4, 0))
-        ttk.Button(header, text="CSV öffnen", command=self._choose_csv).grid(
+        ttk.Button(header, text="Open CSV", command=self._choose_csv).grid(
             row=0, column=1, rowspan=2, sticky="e"
         )
 
@@ -297,9 +303,9 @@ class PriceDashboard(tk.Tk):
         for column, (key, title) in enumerate(
             (
                 ("games", "WISHLIST"),
-                ("cheaper", "IG GÜNSTIGER"),
-                ("average", "Ø ERSPARNIS"),
-                ("best", "BESTES ANGEBOT"),
+                ("cheaper", "IG CHEAPER"),
+                ("average", "AVG. SAVINGS"),
+                ("best", "BEST DEAL"),
             )
         ):
             self._create_metric_card(cards, column, key, title)
@@ -320,13 +326,13 @@ class PriceDashboard(tk.Tk):
         )
         self.search.grid(row=0, column=0, sticky="ew", ipady=9, padx=(0, 12))
         self.bind("<Button-1>", self.clear_empty_search_focus, add="+")
-        self.filter_var = tk.StringVar(value="Alle Spiele")
+        self.filter_var = tk.StringVar(value="All games")
         self.filter_var.trace_add("write", self._on_filter_change)
         ttk.Combobox(
             toolbar,
             textvariable=self.filter_var,
             state="readonly",
-            values=("Alle Spiele", "IG günstiger", "IG-Preis vorhanden"),
+            values=("All games", "IG cheaper", "IG price available"),
             width=22,
         ).grid(row=0, column=1, sticky="e")
 
@@ -432,9 +438,9 @@ class PriceDashboard(tk.Tk):
 
     def _choose_csv(self) -> None:
         selected = filedialog.askopenfilename(
-            title="Preisdaten auswählen",
+            title="Select price data",
             initialdir=self.csv_path.parent,
-            filetypes=(("CSV-Dateien", "*.csv"), ("Alle Dateien", "*.*")),
+            filetypes=(("CSV files", "*.csv"), ("All files", "*.*")),
         )
         if selected:
             self._load_csv(Path(selected))
@@ -443,17 +449,15 @@ class PriceDashboard(tk.Tk):
         try:
             rows = read_csv(path)
         except (OSError, csv.Error, ValueError) as exc:
-            messagebox.showerror(
-                "CSV konnte nicht geladen werden", str(exc), parent=self
-            )
-            self.status_label.configure(text=f"Fehler beim Öffnen von {path.name}")
+            messagebox.showerror("Could not load CSV", str(exc), parent=self)
+            self.status_label.configure(text=f"Error opening {path.name}")
             return
 
         self.csv_path = path
         self.rows = rows
         self.sort_column = None
         self._render()
-        self.status_label.configure(text=f"{len(rows)} Spiele · {path.name}", fg=MUTED)
+        self.status_label.configure(text=f"{len(rows)} games · {path.name}", fg=MUTED)
 
     def _render(self) -> None:
         for key, (value, detail) in calculate_metrics(self.rows).items():
@@ -469,11 +473,11 @@ class PriceDashboard(tk.Tk):
             for row in self.rows
             if query in row.get("Game Name", "").casefold()
             and (
-                selected_filter != "IG günstiger"
+                selected_filter != "IG cheaper"
                 or row.get("IG better", "").casefold() == "true"
             )
             and (
-                selected_filter != "IG-Preis vorhanden"
+                selected_filter != "IG price available"
                 or parse_number(row.get("Instant Gaming Price", "")) is not None
             )
         ]
@@ -506,15 +510,14 @@ class PriceDashboard(tk.Tk):
                 normalize(row.get("Original Steam Price", "")),
                 normalize(ig_price),
                 comparison,
-                normalize(row.get("Ersparnis absolut", "")),
-                normalize(row.get("Ersparnis Instant Gaming relativ %", "")),
+                normalize(row.get("Overall Savings", "")),
+                normalize(row.get("Instant Gaming Savings %", "")),
             )
             self.tree.insert("", "end", iid=str(index), values=values, tags=(tag,))
 
         self.status_label.configure(
             text=(
-                f"{len(visible_rows)} von {len(self.rows)} Spielen · "
-                f"{self.csv_path.name}"
+                f"{len(visible_rows)} of {len(self.rows)} games · {self.csv_path.name}"
             )
         )
         self._schedule_horizontal_scrollbar_update()

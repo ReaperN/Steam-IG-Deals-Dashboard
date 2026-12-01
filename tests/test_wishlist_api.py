@@ -127,7 +127,7 @@ class WishlistApiTests(unittest.TestCase):
 
         with (
             patch("steam_prices.wishlist.requests.Session", return_value=self.session),
-            self.assertRaisesRegex(TypeError, "ungültiges Datenformat"),
+            self.assertRaisesRegex(TypeError, "invalid data format"),
         ):
             extract_wishlist_rows(
                 wishlist_url_for_profile(

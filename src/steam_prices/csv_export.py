@@ -16,12 +16,12 @@ FIELDNAMES = [
     "Original Steam Price",
     "Instant Gaming Price",
     "IG better",
-    "Ersparnis absolut",
-    "Ersparnis absolut %",
-    "Ersparnis Steam relativ",
-    "Ersparnis Steam relativ %",
-    "Ersparnis Instant Gaming relativ",
-    "Ersparnis Instant Gaming relativ %",
+    "Overall Savings",
+    "Overall Savings %",
+    "Steam Savings",
+    "Steam Savings %",
+    "Instant Gaming Savings",
+    "Instant Gaming Savings %",
 ]
 
 FORMULA_PREFIXES = ("=", "+", "-", "@")
@@ -138,11 +138,11 @@ def _write_prices_to_csv(
                     "Original Steam Price": sanitize_csv_text(original_steam_price),
                     "Instant Gaming Price": sanitize_csv_text(instant_price),
                     "IG better": ig_better,
-                    "Ersparnis absolut": absolute_savings,
-                    "Ersparnis absolut %": absolute_percentage,
-                    "Ersparnis Steam relativ": steam_savings,
-                    "Ersparnis Steam relativ %": steam_percentage,
-                    "Ersparnis Instant Gaming relativ": instant_savings,
-                    "Ersparnis Instant Gaming relativ %": instant_percentage,
+                    "Overall Savings": absolute_savings,
+                    "Overall Savings %": absolute_percentage,
+                    "Steam Savings": steam_savings,
+                    "Steam Savings %": steam_percentage,
+                    "Instant Gaming Savings": instant_savings,
+                    "Instant Gaming Savings %": instant_percentage,
                 }
             )

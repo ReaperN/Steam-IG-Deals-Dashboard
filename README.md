@@ -1,32 +1,60 @@
 # Steam Deal Dashboard
 
+[![CI](https://github.com/ReaperN/Steam-IG-Deals-Dashboard/actions/workflows/ci.yml/badge.svg)](https://github.com/ReaperN/Steam-IG-Deals-Dashboard/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
 [![Pyright](https://img.shields.io/badge/type%20checking-Pyright%20strict-4B32C3.svg)](https://microsoft.github.io/pyright/)
+[![Latest Release](https://img.shields.io/github/v/release/ReaperN/Steam-IG-Deals-Dashboard)](https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/latest)
+[![License](https://img.shields.io/github/license/ReaperN/Steam-IG-Deals-Dashboard)](LICENSE)
 
-Ein Windows-Tool, das eine öffentliche Steam-Wishlist einliest, passende
-**Steam-Key-Angebote** bei Instant Gaming sucht und Preisvergleiche in einem
-Desktop-Dashboard darstellt.
+A Windows tool that reads a public Steam wishlist, searches Instant Gaming for
+matching **Steam key offers**, and displays price comparisons in a desktop
+dashboard. Use it to find potentially cheaper offers and explore your results
+without manually checking every game.
 
-## Funktionen
+The workflow is:
 
-- Steam-Wishlists über Vanity-Namen oder Steam-ID64 laden
-- Steam-Preise und unverbindliche Originalpreise übernehmen
-- Instant-Gaming-Suchergebnisse mit dem Steam-Filter `type[]=Steam` abrufen
-- Titel abgleichen und andere Plattformen wie GOG, Xbox oder PlayStation ausschließen
-- Vergleich und Ersparnisse als CSV exportieren
-- CSV-Dateien im Tkinter-Dashboard durchsuchen, filtern und sortieren
-- Optional eine einzelne Windows-EXE ohne separate Python-Installation erstellen
+1. Load a public Steam wishlist and its Steam prices.
+2. Search Instant Gaming for matching Steam offers.
+3. Export prices and savings to CSV.
+4. Open the dashboard to search, filter, and sort the results.
 
-## Voraussetzungen
+## Features
 
-- Python 3.10 oder neuer für den Start aus dem Quellcode
-- Eine öffentliche Steam-Wishlist
-- Internetverbindung für Wishlist- und Preisabfragen
+- Load Steam wishlists by vanity name or Steam ID64
+- Retrieve current and original Steam prices
+- Search Instant Gaming with the `type[]=Steam` filter
+- Match titles and exclude other platforms such as GOG, Xbox, or PlayStation
+- Export comparisons and savings to CSV
+- View summary metrics and search, filter, or sort results in a Tkinter dashboard
+- Choose the Steam country and Instant Gaming currency
+- Run the Windows EXE without a separate Python installation
 
-Die fertige EXE läuft unter Windows ohne Python-Installation. Eine
-Internetverbindung benötigt sie weiterhin.
+## Requirements
 
-## Schnellstart unter Windows
+- Python 3.10 or later when running from source
+- A public Steam wishlist
+- An internet connection for wishlist and price requests
+
+The Windows EXE does not require Python to be installed, but still needs an
+internet connection. The runtime dependency for source installations is
+`requests`; no Steam API key is required.
+
+## Installation and Usage
+
+### Windows release
+
+Download the [latest Windows ZIP](https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/latest/download/SteamDealDashboard-Windows.zip),
+extract it, and run `SteamDealDashboard.exe`. Enter a Steam profile URL or
+identifier when prompted. The ZIP also contains the project license and
+third-party license notices.
+
+The [latest release](https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/latest)
+also includes a SHA-256 checksum for the ZIP. The EXE is unsigned, so Windows
+may display a warning.
+
+### Run from source on Windows
+
+From the project directory:
 
 ```powershell
 py -3.10 -m venv .venv
@@ -35,106 +63,156 @@ python -m pip install -e .
 python main.py --profile-url "https://steamcommunity.com/id/NAME/"
 ```
 
-Statt einer URL kann eine Profilkennung übergeben werden:
+You can pass a profile identifier instead of a URL or omit the option to be
+prompted:
 
 ```powershell
 python main.py --profile-url "NAME"
+python main.py
 ```
 
-Ohne `--profile-url` fragt das Programm interaktiv nach dem Profil. Alternativ
-kann die Variable `STEAM_PROFILE_URL` verwendet werden:
+Alternatively, set `STEAM_PROFILE_URL` for the current PowerShell session:
 
 ```powershell
 $env:STEAM_PROFILE_URL = "https://steamcommunity.com/profiles/76561198012345678/"
 python main.py
 ```
 
-Unterstützt werden Steam-Profile mit Vanity-URL (`/id/NAME/`), numerischer
-Steam-ID (`/profiles/STEAMID64/`) und reine Profilkennungen.
+Supported inputs include Steam vanity URLs (`/id/NAME/`), numeric Steam IDs
+(`/profiles/STEAMID64/`), and bare profile identifiers.
 
-Land und Währung können mit zweistelligem Ländercode und Währungscode gewählt
-werden. Standard ist `DE` und `EUR`:
+### Command-line options
+
+These options also work with the EXE when launched from PowerShell.
+
+| Option | Purpose | Default |
+| --- | --- | --- |
+| `--profile-url` | Steam profile URL or identifier | `STEAM_PROFILE_URL`, otherwise prompted |
+| `--output` | Output CSV path | `steam_prices.csv` |
+| `--country` | Two-letter Steam price-region code | `DE` |
+| `--currency` | Instant Gaming currency code | `EUR` |
+
+For example:
 
 ```powershell
-python main.py --profile-url "NAME" --country US --currency USD
+python main.py --profile-url "NAME" --country US --currency USD --output ".\prices-us.csv"
 ```
 
-Der Wishlist-Dienst überprüft den Ländercode. Die verfügbaren Währungen für
-Instant Gaming stehen unter `--help`. Die gewählte Währung muss zu den
-Steam-Preisen des gewählten Landes passen; es erfolgt keine Umrechnung.
+The wishlist service validates the country code. See `--help` for the supported
+Instant Gaming currencies. The selected currency must match Steam prices in the
+selected country; no currency conversion is performed. The defaults are fixed
+and are not selected automatically from the user's IP address.
 
-## Preisabgleich und Datenquellen
+For all options:
 
-Die Wishlist wird über den JSON-Endpunkt von
-[SteamWishlistCalculator.com](https://www.steamwishlistcalculator.com/)
-geladen, wobei `countryCode` die Steam-Preisregion vorgibt. Vielen Dank an
+```powershell
+python main.py --help
+```
+
+## Price Matching and Data Sources
+
+The wishlist is loaded from the JSON endpoint of
+[SteamWishlistCalculator.com](https://www.steamwishlistcalculator.com/),
+with `countryCode` selecting the Steam price region. Thanks to
 [The-HopelessGamer](https://github.com/The-HopelessGamer/steamwishlistcalculator)
-für Steam Wishlist Calculator, auf dessen Dienst dieses Projekt aufbaut. Die
-Instant-Gaming-Suche verwendet die gewählte Währung und den Steam-Filter; zusätzlich
-prüft das Programm Plattform und Titel lokal. Exakte Titel werden bevorzugt,
-bekannte Editionszusätze und Ziffernvarianten werden toleriert. Ein GOG-Angebot
-wird nicht als Steam-Key-Preis gezählt, auch wenn dasselbe Spiel auf Steam
-existiert.
+for Steam Wishlist Calculator, the service this project relies on. The
+Instant Gaming search uses the selected currency and the Steam filter; the
+program also checks platform and title locally. Exact titles are preferred,
+while known edition suffixes and digit variants are allowed. A GOG offer is
+not treated as a Steam key price, even if the same game exists on Steam.
 
-Ein gezielter Vergleich von Bundles und ihren enthaltenen Spielen findet nicht
-statt. Steam liefert die jeweilige Kaufoption; bei Instant Gaming können
-Angebote mit einem passenden Bundle- oder Editionszusatz als Titelvariante
-erscheinen. Deren Inhalte und gegebenenfalls besitzabhängige Bundle-Rabatte
-werden nicht geprüft. Vergleiche solche Angebote vor dem Kauf daher selbst.
+The program does not specifically compare bundles or their contents. Steam
+provides the relevant purchase option; Instant Gaming offers with matching
+bundle or edition suffixes may still be recognized as title variants. Their
+contents and any ownership-based bundle discounts are not checked. Review
+such offers yourself before buying.
 
-Beide Websites stellen diese Schnittstellen nicht als stabile, versionierte
-öffentliche APIs bereit. Änderungen an ihren Endpunkten oder Suchergebnissen
-können Anpassungen am Programm erforderlich machen. Wenn kein passendes
-Steam-Angebot mit Preis gefunden wird, steht in der CSV `Not found`.
-Bei HTTP-Fehlern oder unerwarteten Währungen wird der Durchlauf abgebrochen,
-statt einen fehlenden Treffer oder einen falschen Vergleich vorzutäuschen.
-Der Vergleich verwendet die gewählte Steam-Region; abweichende Kaufregionen,
-Aktivierungsbeschränkungen und Zusatzgebühren bei Instant Gaming werden nicht
-berücksichtigt.
+Neither website provides these interfaces as stable, versioned public APIs.
+Changes to their endpoints or search results may require updates. If no
+matching Steam offer with a price is found, the CSV contains `Not found`.
+HTTP errors or unexpected currencies abort the run rather than being reported
+as missing offers or producing an incorrect comparison. The comparison uses the
+selected Steam region; different purchase regions, activation restrictions,
+and additional Instant Gaming fees are not considered.
 
-## CSV und Dashboard
+## CSV and Dashboard
 
-Die Datei `steam_prices.csv` wird beim Start aus Python im Projektordner und
-bei der EXE neben der ausführbaren Datei gespeichert. Ein erfolgreicher Export
-ersetzt eine vorhandene Ergebnisdatei; bei Fehlern während der Abfrage oder des
-Exports bleibt diese erhalten. Anschließend öffnet sich das Dashboard. Es zeigt
-unter anderem Steam-Preise, Instant-Gaming-Preise, günstigere Angebote und
-Ersparnisse. Fehlt einer der Vergleichspreise, bleibt das Feld `IG better` leer
-und das Dashboard zeigt `—`. Externe Text- und Preisfelder werden vor dem
-CSV-Export gegen Tabellenkalkulations-Formeln abgesichert.
-Ein leeres Suchfeld verliert den Fokus beim Klick an eine andere Stelle im
-Dashboard.
+When running from Python, `steam_prices.csv` is saved in the project directory;
+the EXE saves it next to the executable. A successful export replaces an
+existing results file. If a request or export fails, the existing file is
+preserved. The dashboard then displays Steam prices, Instant Gaming prices,
+cheaper offers, and savings. If either comparison price is missing, `IG better`
+is empty and the dashboard displays `—`. External text and price fields are
+protected against spreadsheet formulas before export. An empty search field
+loses focus when clicking elsewhere in the dashboard.
 
-Eine vorhandene CSV kann auch direkt im Dashboard geöffnet werden:
+From version `v0.2.0`, CSV column names are in English. CSV files from earlier
+versions are not compatible with this dashboard; run a new export to create a
+file in the current format.
+
+The exported columns include:
+
+| Columns | Contents |
+| --- | --- |
+| `Game Name` | Wishlist title |
+| `Steam Price`, `Original Steam Price` | Current and original Steam prices |
+| `Instant Gaming Price` | Matching Instant Gaming price, or `Not found` |
+| `IG better` | Whether Instant Gaming is cheaper than the current Steam price |
+| `Overall Savings`, `Overall Savings %` | Savings against the lowest available price |
+| `Steam Savings`, `Steam Savings %` | Savings against the current Steam price |
+| `Instant Gaming Savings`, `Instant Gaming Savings %` | Savings against the Instant Gaming price |
+
+Savings use the original Steam price as the baseline when available, otherwise
+the current Steam price. `IG better` is empty if either current comparison price
+is unavailable. Percentages are empty when the baseline is zero.
+
+Dashboard summary cards describe the full wishlist, even when the table is
+filtered. The average and best deal use available Instant Gaming savings
+percentages; the best deal requires a positive saving.
+
+Open an existing CSV directly from the project directory:
 
 ```powershell
 python show_csv.py
-python show_csv.py "C:\Pfad\zu\steam_prices.csv"
+python show_csv.py "C:\path\to\steam_prices.csv"
 ```
 
-## Einzelne EXE erstellen
+The dashboard's **Open CSV** button also loads an existing file in the current
+format. Use `--output` during a new scan to save to a different location.
 
-Aktiviere zuerst die Projektumgebung und installiere PyInstaller:
+## Data and Privacy
+
+The selected Steam profile identifier or Steam ID is sent to Steam Wishlist
+Calculator. Game titles are sent to Instant Gaming for offer searches. As with
+other web requests, both services receive the connecting IP address. Review
+their policies before using the tool.
+
+CSV files contain your wishlist and are excluded from Git by `.gitignore`.
+Review exported files before sharing them.
+
+## Build a Single EXE
+
+First activate the project environment and install PyInstaller:
 
 ```powershell
 python -m pip install -e ".[build]"
 .\build.ps1
 ```
 
-Das Ergebnis ist `dist\SteamDealDashboard.exe`. Der Build wird zunächst
-temporär erstellt und geprüft, bevor eine vorhandene EXE ersetzt wird. Für
-einen Lauf aus der EXE sind keine zusätzlichen Projektdateien erforderlich.
-PyInstaller entpackt Bestandteile zur Laufzeit in ein temporäres Verzeichnis.
+The result is `dist\SteamDealDashboard.exe`. The build is created and checked
+in a temporary directory before replacing an existing EXE. No additional project
+files are required to run it. PyInstaller extracts components to a temporary
+directory at runtime.
 
-## Entwicklung und Qualitätssicherung
+## Development and Quality Checks
 
-Installiere die Entwicklungswerkzeuge und den Builder:
+Install the development tools and builder:
 
 ```powershell
 python -m pip install -e ".[dev,build]"
 ```
 
-Führe vor Änderungen oder Pull Requests die gleichen Prüfungen wie CI aus:
+Before submitting changes or pull requests, run the same checks as CI:
 
 ```powershell
 python -m compileall -q main.py show_csv.py src tests
@@ -144,9 +222,20 @@ python -m pyright
 python -m pytest
 ```
 
-Die Tests verwenden Mocks und benötigen weder ein Steam-Profil noch Zugriff auf
-SteamWishlistCalculator.com oder Instant Gaming. CI prüft Python 3.10 und 3.13.
+The tests use mocks and do not require a Steam profile or access to
+SteamWishlistCalculator.com or Instant Gaming. CI checks Python 3.10 and 3.13.
 
-## Lizenz
+## Project Layout
 
-Dieses Projekt steht unter der [MIT-Lizenz](LICENSE).
+| Path | Purpose |
+| --- | --- |
+| `main.py` | Wishlist scan and dashboard entry point |
+| `show_csv.py` | Open an existing CSV in the dashboard |
+| `src/steam_prices/` | Wishlist, price matching, CSV export, and dashboard modules |
+| `tests/` | Automated tests using mocked responses |
+| `build.ps1` | Build and check the Windows EXE |
+| `.github/workflows/ci.yml` | GitHub Actions quality checks |
+
+## License
+
+This project is available under the [MIT License](LICENSE).
