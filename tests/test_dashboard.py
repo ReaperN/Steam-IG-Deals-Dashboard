@@ -12,6 +12,17 @@ from csv_export import write_prices_to_csv
 
 
 class DashboardTests(unittest.TestCase):
+    def test_default_window_width_fits_columns_without_exceeding_screen(self) -> None:
+        for screen_width, expected in (
+            (1920, dashboard.DEFAULT_WINDOW_WIDTH),
+            (1024, 1024),
+        ):
+            with self.subTest(screen_width=screen_width):
+                self.assertEqual(dashboard.initial_window_width(screen_width), expected)
+
+        columns_width = 240 + (len(dashboard.PriceDashboard.columns) - 1) * 135
+        self.assertLessEqual(columns_width + 56 + 18, dashboard.DEFAULT_WINDOW_WIDTH)
+
     def test_clicking_outside_empty_search_clears_its_focus(self) -> None:
         window = Mock(spec=dashboard.PriceDashboard)
         search = Mock()
@@ -78,6 +89,33 @@ class DashboardTests(unittest.TestCase):
 
         self.assertEqual(rows[0]["Overall Savings"], "10.00€")
         self.assertEqual(rows[0]["Instant Gaming Savings %"], "40.00%")
+        window = Mock(spec=dashboard.PriceDashboard)
+        window.rows = rows
+        window.search_var = Mock()
+        window.search_var.get.return_value = ""
+        window.filter_var = Mock()
+        window.filter_var.get.return_value = "All games"
+        window.sort_column = None
+        window.tree = Mock()
+        window.tree.get_children.return_value = ()
+        window.status_label = Mock()
+        window.csv_path = path
+
+        dashboard.PriceDashboard._render_table(window)  # pyright: ignore[reportPrivateUsage]
+
+        self.assertEqual(
+            window.tree.insert.call_args.kwargs["values"],
+            (
+                "Example",
+                "20€",
+                "25€",
+                "20.00%",
+                "15€",
+                "Yes",
+                "10.00€",
+                "40.00%",
+            ),
+        )
         metrics = dashboard.calculate_metrics(rows)
         self.assertEqual(metrics["cheaper"][0], "1")
         self.assertEqual(metrics["average"][0], "40.0%")
@@ -194,6 +232,46 @@ class DashboardTests(unittest.TestCase):
                     ],
                     expected,
                 )
+
+    def test_sorting_discounts_keeps_missing_values_last_in_both_directions(
+        self,
+    ) -> None:
+        rows = [
+            {"Game Name": "Low", "Instant Gaming Savings %": "10%"},
+            {"Game Name": "Missing", "Instant Gaming Savings %": ""},
+            {"Game Name": "High", "Instant Gaming Savings %": "50%"},
+        ]
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "prices.csv"
+            for reverse, expected in (
+                (False, ["Low", "High", "Missing"]),
+                (True, ["High", "Low", "Missing"]),
+            ):
+                with self.subTest(reverse=reverse):
+                    window = Mock(spec=dashboard.PriceDashboard)
+                    window.rows = rows
+                    window.search_var = Mock()
+                    window.search_var.get.return_value = ""
+                    window.filter_var = Mock()
+                    window.filter_var.get.return_value = "All games"
+                    window.sort_column = "Instant Gaming Savings %"
+                    window.sort_reverse = reverse
+                    window.numeric_columns = dashboard.PriceDashboard.numeric_columns
+                    window.tree = Mock()
+                    window.tree.get_children.return_value = ()
+                    window.status_label = Mock()
+                    window.csv_path = path
+
+                    dashboard.PriceDashboard._render_table(window)  # pyright: ignore[reportPrivateUsage]
+
+                    self.assertEqual(
+                        [
+                            call.kwargs["values"][0]
+                            for call in window.tree.insert.call_args_list
+                        ],
+                        expected,
+                    )
 
     def test_detaches_console_after_frozen_dashboard_is_created(self) -> None:
         kernel32 = Mock()

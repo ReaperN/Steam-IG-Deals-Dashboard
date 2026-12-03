@@ -24,6 +24,13 @@ ACCENT = "#8798F7"
 GREEN = "#48D6A0"
 RED = "#F17D83"
 
+DEFAULT_WINDOW_WIDTH = 1280
+
+
+def initial_window_width(screen_width: int) -> int:
+    """Choose a wide default without extending past the available screen."""
+    return min(DEFAULT_WINDOW_WIDTH, screen_width)
+
 
 class ScrollableTree(Protocol):
     """Tree-view operations required by the dashboard scrollbars."""
@@ -150,6 +157,7 @@ class PriceDashboard(tk.Tk):
         "Game Name",
         "Steam Price",
         "Original Steam Price",
+        "Steam Savings %",
         "Instant Gaming Price",
         "IG better",
         "Overall Savings",
@@ -159,6 +167,7 @@ class PriceDashboard(tk.Tk):
         "Game Name": "Game",
         "Steam Price": "Steam current",
         "Original Steam Price": "Steam original",
+        "Steam Savings %": "Steam discount",
         "Instant Gaming Price": "Instant Gaming",
         "IG better": "IG cheaper",
         "Overall Savings": "Savings",
@@ -168,6 +177,7 @@ class PriceDashboard(tk.Tk):
         {
             "Steam Price",
             "Original Steam Price",
+            "Steam Savings %",
             "Instant Gaming Price",
             "Overall Savings",
             "Instant Gaming Savings %",
@@ -186,8 +196,9 @@ class PriceDashboard(tk.Tk):
         self.metric_details: dict[str, tk.Label] = {}
 
         self.title("Steam Price Dashboard")
-        self.geometry("1180x760")
-        self.minsize(850, 580)
+        window_width = initial_window_width(self.winfo_screenwidth())
+        self.geometry(f"{window_width}x760")
+        self.minsize(min(850, window_width), 580)
         self.configure(bg=BACKGROUND)
         self._configure_styles()
         self._build_ui()
@@ -470,13 +481,16 @@ class PriceDashboard(tk.Tk):
         if self.sort_column is not None:
             column = self.sort_column
             if column in self.numeric_columns:
-                visible_rows.sort(
-                    key=lambda row: (
-                        parse_number(row.get(column, "")) is None,
-                        parse_number(row.get(column, "")) or 0,
-                    ),
-                    reverse=self.sort_reverse,
-                )
+                numeric_rows: list[tuple[float, dict[str, str]]] = []
+                missing_rows: list[dict[str, str]] = []
+                for row in visible_rows:
+                    value = parse_number(row.get(column, ""))
+                    if value is None:
+                        missing_rows.append(row)
+                    else:
+                        numeric_rows.append((value, row))
+                numeric_rows.sort(key=lambda item: item[0], reverse=self.sort_reverse)
+                visible_rows = [row for _, row in numeric_rows] + missing_rows
             else:
                 visible_rows.sort(
                     key=lambda row: row.get(column, "").casefold(),
@@ -494,6 +508,7 @@ class PriceDashboard(tk.Tk):
                 normalize(row.get("Game Name", "")),
                 normalize(row.get("Steam Price", "")),
                 normalize(row.get("Original Steam Price", "")),
+                normalize(row.get("Steam Savings %", "")),
                 normalize(ig_price),
                 comparison,
                 normalize(row.get("Overall Savings", "")),
