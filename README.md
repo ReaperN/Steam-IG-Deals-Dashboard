@@ -141,11 +141,13 @@ When running from a source checkout, `steam_prices.csv` is saved in the project
 directory. A regular Python package installation uses the current working
 directory; the EXE saves it next to the executable. A successful export replaces
 an existing results file. If a request or export fails, the existing file is
-preserved. The dashboard then displays Steam prices, Instant Gaming prices,
-cheaper offers, and savings. If either comparison price is missing, `IG better`
-is empty and the dashboard displays `—`. External text and price fields are
-protected against spreadsheet formulas before export. An empty search field
-loses focus when clicking elsewhere in the dashboard.
+preserved. The dashboard then displays current and original Steam prices, the
+Steam discount, Instant Gaming prices, cheaper offers, and savings. If either
+comparison price is missing, `IG better` is empty and the dashboard displays
+`—`. External text and price fields are protected against spreadsheet formulas
+before export. An empty search field loses focus when clicking elsewhere in the
+dashboard. The dashboard opens wide enough to show all columns when the screen
+allows it.
 
 From version `v0.2.0`, CSV column names are in English. CSV files from earlier
 versions are not compatible with this dashboard; run a new export to create a

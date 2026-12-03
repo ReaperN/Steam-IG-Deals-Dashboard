@@ -5,8 +5,15 @@ and uses [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
+## [0.3.1] - 2026-12-03
+
+### Added
+
+- Added the sortable Steam discount percentage to the dashboard.
+
 ### Changed
 
+- Open the dashboard wide enough to show all columns when the screen allows.
 - Include Python package license notices based on the executable's build analysis,
   rather than every package installed in the build environment.
 
@@ -43,6 +50,7 @@ and uses [Semantic Versioning](https://semver.org/).
 
 - Initial Windows release with a standalone EXE and license notices.
 
+[0.3.1]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/tag/v0.3.1
 [0.3.0]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/tag/v0.3.0
 [0.2.0]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/tag/v0.2.0
 [0.1.0]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/tag/v0.1.0
