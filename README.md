@@ -134,6 +134,11 @@ HTTP errors or unexpected currencies abort the run rather than being reported
 as missing offers or producing an incorrect comparison. The comparison uses the
 selected Steam region; different purchase regions, activation restrictions,
 and additional Instant Gaming fees are not considered.
+Network errors are reported without printing request URLs, which may contain
+the Steam profile identifier.
+If most searches lack recognizable product cards, titles, or parseable prices,
+the CLI warns that offers may be unavailable or the search page markup may
+have changed; the CSV is still saved.
 
 ## CSV and Dashboard
 

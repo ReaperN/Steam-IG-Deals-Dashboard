@@ -22,7 +22,9 @@ API key.
 | Risk | Existing control or guidance |
 | --- | --- |
 | Personal wishlist data is exposed | CSV files are ignored by Git; review them before sharing. The services receive the profile identifier or game titles and the connecting IP address. |
+| Profile identifiers appear in network error messages | The CLI reports network errors without printing request URLs or exception details. |
 | External responses are malformed or use an unexpected currency | The application validates the response structures and price formats it uses and reports errors instead of exporting a misleading comparison. |
+| Instant Gaming markup changes hide available offers | A captured result fixture tests the known card structure, and the CLI warns when most searches lack recognizable cards, titles, or parseable prices. Smaller or partial layout changes may still go undetected; review `Not found` results when unexpected. |
 | Exported external text becomes a spreadsheet formula | Text and price fields with formula prefixes are escaped during CSV export. Treat CSV files as untrusted when opening them in other programs. |
 | A failed export damages a previous result | The export is written to a temporary file before replacing the destination. A successful export still replaces an existing file at that path. |
 | Dependencies or CI actions change | Dependabot is configured to propose updates; CI runs syntax, formatting, lint, type, and test checks. Review updates before merging. |

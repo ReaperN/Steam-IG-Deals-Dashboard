@@ -3,13 +3,18 @@
 import csv
 import io
 import tempfile
+import traceback
 import unittest
+from collections.abc import Callable
 from pathlib import Path
 from unittest.mock import patch
+
+import requests
 
 import cli
 import csv_export
 import dashboard
+from pricing import SearchHtmlInspection
 
 
 class CliTests(unittest.TestCase):
@@ -130,6 +135,164 @@ class CliTests(unittest.TestCase):
         self.assertEqual(get_price.call_args.kwargs["currency"], "USD")
         self.assertEqual(row["Overall Savings"], "10.00 USD")
 
+    def test_warns_once_when_most_searches_have_no_result_cards(self) -> None:
+        rows = [
+            {
+                "Game Name": f"Example {index}",
+                "Steam Price": "20€",
+                "Original Steam Price": "",
+            }
+            for index in range(3)
+        ]
+
+        def empty_search(
+            _game: str,
+            *,
+            inspection_callback: Callable[[SearchHtmlInspection], None] | None = None,
+            **_kwargs: object,
+        ) -> None:
+            if inspection_callback is not None:
+                inspection_callback(SearchHtmlInspection(None, 0, 0, 0, 0))
+
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.object(cli, "extract_wishlist_rows", return_value=rows),
+            patch.object(cli, "get_price", side_effect=empty_search),
+            patch.object(cli.time, "sleep"),
+            patch.object(cli.sys, "stderr", new=io.StringIO()) as error_output,
+        ):
+            output_path = Path(directory) / "prices.csv"
+            cli.scrape_prices("example", output_path)
+
+            with output_path.open(encoding="utf-8-sig", newline="") as handle:
+                exported_rows = list(csv.DictReader(handle))
+
+        self.assertIn("page markup may have changed", error_output.getvalue())
+        self.assertEqual(len(exported_rows), 3)
+        self.assertTrue(
+            all(row["Instant Gaming Price"] == "Not found" for row in exported_rows)
+        )
+
+    def test_warns_when_matched_products_have_no_price_elements(self) -> None:
+        rows = [
+            {
+                "Game Name": f"Example {index}",
+                "Steam Price": "20€",
+                "Original Steam Price": "",
+            }
+            for index in range(3)
+        ]
+
+        def missing_price(
+            _game: str,
+            *,
+            inspection_callback: Callable[[SearchHtmlInspection], None] | None = None,
+            **_kwargs: object,
+        ) -> None:
+            if inspection_callback is not None:
+                inspection_callback(SearchHtmlInspection(None, 1, 1, 1, 0))
+
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.object(cli, "extract_wishlist_rows", return_value=rows),
+            patch.object(cli, "get_price", side_effect=missing_price),
+            patch.object(cli.time, "sleep"),
+            patch.object(cli.sys, "stderr", new=io.StringIO()) as error_output,
+        ):
+            cli.scrape_prices("example", Path(directory) / "prices.csv")
+
+        self.assertIn("no recognizable price element", error_output.getvalue())
+
+    def test_warns_when_matched_products_have_unparseable_prices(self) -> None:
+        rows = [
+            {
+                "Game Name": f"Example {index}",
+                "Steam Price": "20€",
+                "Original Steam Price": "",
+            }
+            for index in range(3)
+        ]
+
+        def unparseable_price(
+            _game: str,
+            *,
+            inspection_callback: Callable[[SearchHtmlInspection], None] | None = None,
+            **_kwargs: object,
+        ) -> None:
+            if inspection_callback is not None:
+                inspection_callback(SearchHtmlInspection(None, 1, 1, 1, 1))
+
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.object(cli, "extract_wishlist_rows", return_value=rows),
+            patch.object(cli, "get_price", side_effect=unparseable_price),
+            patch.object(cli.time, "sleep"),
+            patch.object(cli.sys, "stderr", new=io.StringIO()) as error_output,
+        ):
+            cli.scrape_prices("example", Path(directory) / "prices.csv")
+
+        self.assertIn("no parseable prices", error_output.getvalue())
+
+    def test_warns_when_result_cards_have_no_recognizable_titles(self) -> None:
+        rows = [
+            {
+                "Game Name": f"Example {index}",
+                "Steam Price": "20€",
+                "Original Steam Price": "",
+            }
+            for index in range(3)
+        ]
+
+        def missing_title(
+            _game: str,
+            *,
+            inspection_callback: Callable[[SearchHtmlInspection], None] | None = None,
+            **_kwargs: object,
+        ) -> None:
+            if inspection_callback is not None:
+                inspection_callback(SearchHtmlInspection(None, 1, 0, 0, 0))
+
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.object(cli, "extract_wishlist_rows", return_value=rows),
+            patch.object(cli, "get_price", side_effect=missing_title),
+            patch.object(cli.time, "sleep"),
+            patch.object(cli.sys, "stderr", new=io.StringIO()) as error_output,
+        ):
+            cli.scrape_prices("example", Path(directory) / "prices.csv")
+
+        self.assertIn("no recognizable title", error_output.getvalue())
+
+    def test_does_not_warn_from_too_few_search_samples(self) -> None:
+        rows = [
+            {
+                "Game Name": f"Example {index}",
+                "Steam Price": "20€",
+                "Original Steam Price": "",
+            }
+            for index in range(2)
+        ]
+
+        def empty_search(
+            _game: str,
+            *,
+            inspection_callback: Callable[[SearchHtmlInspection], None] | None = None,
+            **_kwargs: object,
+        ) -> None:
+            if inspection_callback is not None:
+                inspection_callback(SearchHtmlInspection(None, 0, 0, 0, 0))
+
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.object(cli, "extract_wishlist_rows", return_value=rows),
+            patch.object(cli, "get_price", side_effect=empty_search),
+            patch.object(cli.time, "sleep"),
+            patch.object(cli.sys, "stderr", new=io.StringIO()) as error_output,
+        ):
+            cli.scrape_prices("example", Path(directory) / "prices.csv")
+
+        self.assertEqual(error_output.getvalue(), "")
+
     def test_incompatible_steam_currency_fails_before_store_requests(self) -> None:
         rows = [
             {"Game Name": "Example", "Steam Price": "$20", "Original Steam Price": ""}
@@ -173,6 +336,69 @@ class CliTests(unittest.TestCase):
 
         self.assertEqual(exit_context.exception.code, 1)
         self.assertIn("invalid wishlist response", error_output.getvalue())
+        launch_dashboard.assert_not_called()
+
+    def test_network_errors_do_not_expose_profile_identifiers(self) -> None:
+        url = (
+            "https://www.steamwishlistcalculator.com/api/wishlist"
+            "?steamId=76561198012345678&vanityUrl=private-name"
+        )
+        response = requests.Response()
+        response.status_code = 403
+        response.url = url
+        errors = (
+            (
+                requests.HTTPError(
+                    f"403 Client Error for url: {url}", response=response
+                ),
+                "HTTP 403",
+            ),
+            (requests.Timeout(f"Timed out: {url}"), "request timed out"),
+            (
+                requests.ConnectionError(f"Connection failed: {url}"),
+                "connection failed",
+            ),
+            (requests.RequestException(f"Request failed: {url}"), "request failed"),
+        )
+        for error, expected in errors:
+            with (
+                self.subTest(error=type(error).__name__),
+                patch.object(cli, "scrape_prices", side_effect=error),
+                patch.object(cli, "launch_dashboard") as launch_dashboard,
+                patch.object(cli.sys, "stderr", new=io.StringIO()) as error_output,
+                self.assertRaises(SystemExit) as exit_context,
+            ):
+                cli.main(["--profile-url", "private-name"])
+
+            self.assertEqual(exit_context.exception.code, 1)
+            output = error_output.getvalue() + "".join(
+                traceback.format_exception(exit_context.exception)
+            )
+            self.assertIn(expected, output)
+            self.assertNotIn("76561198012345678", output)
+            self.assertNotIn("private-name", output)
+            self.assertNotIn(url, output)
+            launch_dashboard.assert_not_called()
+
+    def test_wishlist_http_error_does_not_print_request_url(self) -> None:
+        response = requests.Response()
+        response.status_code = 403
+        response.url = (
+            "https://www.steamwishlistcalculator.com/api/resolveVanityUrl"
+            "?vanityUrl=private-name"
+        )
+        with (
+            patch("wishlist.requests.Session") as session,
+            patch.object(cli, "launch_dashboard") as launch_dashboard,
+            patch.object(cli.sys, "stderr", new=io.StringIO()) as error_output,
+            self.assertRaises(SystemExit) as exit_context,
+        ):
+            session.return_value.__enter__.return_value.get.return_value = response
+            cli.main(["--profile-url", "private-name"])
+
+        self.assertEqual(exit_context.exception.code, 1)
+        self.assertIn("HTTP 403", error_output.getvalue())
+        self.assertNotIn("private-name", error_output.getvalue())
         launch_dashboard.assert_not_called()
 
     def test_waits_before_closing_console_on_frozen_error(self) -> None:

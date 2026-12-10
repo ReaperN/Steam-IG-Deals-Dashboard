@@ -13,10 +13,13 @@ from scripts import package_release
 
 class ReleasePackagingTests(unittest.TestCase):
     @staticmethod
-    def write_analysis(root: Path, source: Path) -> Path:
+    def write_analysis(
+        root: Path, source: Path, extra_fields: tuple[object, ...] = ()
+    ) -> Path:
         analysis = root / "Analysis-00.toc"
         toc: list[object] = [None] * 20
         toc[13:20] = [[("example", str(source), "PYMODULE")], [], [], [], [], [], []]
+        toc.extend(extra_fields)
         analysis.write_text(repr(tuple(toc)), encoding="utf-8")
         return analysis
 
@@ -58,7 +61,7 @@ class ReleasePackagingTests(unittest.TestCase):
             )
             (unused_metadata / "RECORD").write_text("", encoding="utf-8")
             unused = importlib.metadata.PathDistribution(unused_metadata)
-            analysis = self.write_analysis(root, module)
+            analysis = self.write_analysis(root, module, extra_fields=("new field",))
             output = root / "output"
             with (
                 patch.object(package_release, "PROJECT_ROOT", root),

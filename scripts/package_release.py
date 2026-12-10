@@ -54,7 +54,7 @@ def _is_list(value: object) -> TypeGuard[list[object]]:
 
 def _bundled_distributions(analysis: Path) -> list[importlib.metadata.Distribution]:
     toc: object = ast.literal_eval(analysis.read_text(encoding="utf-8"))
-    if not _is_tuple(toc) or len(toc) != 20:
+    if not _is_tuple(toc) or len(toc) < 20:
         raise ValueError("Unsupported PyInstaller analysis format.")
 
     bundled_paths: set[str] = set()
