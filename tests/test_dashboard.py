@@ -172,6 +172,35 @@ class DashboardTests(unittest.TestCase):
                     expected,
                 )
 
+    def test_ig_cheaper_filter_uses_the_same_normalization_as_metrics(self) -> None:
+        rows = [
+            {"Game Name": "True", "IG better": " TRUE "},
+            {"Game Name": "Yes", "IG better": "yes"},
+            {"Game Name": "One", "IG better": "1"},
+            {"Game Name": "Ja", "IG better": " Ja "},
+            {"Game Name": "No", "IG better": "false"},
+        ]
+        self.assertEqual(dashboard.calculate_metrics(rows)["cheaper"][0], "4")
+
+        window = Mock(spec=dashboard.PriceDashboard)
+        window.rows = rows
+        window.search_var = Mock()
+        window.search_var.get.return_value = ""
+        window.filter_var = Mock()
+        window.filter_var.get.return_value = "IG cheaper"
+        window.sort_column = None
+        window.tree = Mock()
+        window.tree.get_children.return_value = ()
+        window.status_label = Mock()
+        window.csv_path = Path("prices.csv")
+
+        dashboard.PriceDashboard._render_table(window)  # pyright: ignore[reportPrivateUsage]
+
+        self.assertEqual(
+            [call.kwargs["values"][0] for call in window.tree.insert.call_args_list],
+            ["True", "Yes", "One", "Ja"],
+        )
+
     def test_free_price_is_recognized_as_zero(self) -> None:
         self.assertEqual(dashboard.parse_number("Free"), 0.0)
 

@@ -1,9 +1,10 @@
 """Instant Gaming price lookup and price-string parsing."""
 
-import html
 import re
 import unicodedata
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from html.parser import HTMLParser
 from typing import Literal, Protocol, cast
 from urllib.parse import urlsplit
 
@@ -100,58 +101,181 @@ class HttpSession(Protocol):
     ) -> HttpResponse: ...
 
 
+@dataclass(frozen=True)
+class SearchHtmlInspection:
+    """Parsed price and structural signals from one search response."""
+
+    price: str | None
+    result_blocks: int
+    title_elements: int
+    title_matches: int
+    price_elements: int
+
+
+@dataclass
+class _ParsedSearchResult:
+    price_texts: list[str]
+    title: str | None = None
+    anchor_title: str | None = None
+    href: str | None = None
+    price_elements: int = 0
+
+
+class _SearchResultsParser(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.results: list[_ParsedSearchResult] = []
+        self._article_stack: list[_ParsedSearchResult | None] = []
+        self._capture_tag: str | None = None
+        self._capture_kind: Literal["title", "price"] | None = None
+        self._capture_result: _ParsedSearchResult | None = None
+        self._capture_depth = 0
+        self._capture_text: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        attributes = dict(attrs)
+        if tag == "article":
+            class_value = attributes.get("class") or ""
+            result = (
+                _ParsedSearchResult(price_texts=[])
+                if any(token.startswith("item") for token in class_value.split())
+                else None
+            )
+            if result is not None:
+                self.results.append(result)
+            self._article_stack.append(result)
+            return
+
+        if self._capture_tag is not None:
+            if tag == self._capture_tag:
+                self._capture_depth += 1
+            return
+
+        result = self._active_result()
+        if result is None:
+            return
+
+        class_tokens = (attributes.get("class") or "").split()
+        if tag == "a":
+            if result.href is None:
+                result.href = attributes.get("href")
+            anchor_title = attributes.get("title")
+            if result.anchor_title is None and anchor_title:
+                result.anchor_title = anchor_title.strip()
+        elif tag == "span" and "title" in class_tokens:
+            title = attributes.get("title")
+            if title:
+                result.title = result.title or title.strip()
+            else:
+                self._start_capture("span", "title", result)
+        elif tag == "div" and "price" in class_tokens:
+            result.price_elements += 1
+            self._start_capture("div", "price", result)
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "article":
+            if self._article_stack:
+                self._article_stack.pop()
+            return
+
+        if tag != self._capture_tag:
+            return
+        self._capture_depth -= 1
+        if self._capture_depth:
+            return
+
+        text = "".join(self._capture_text).strip()
+        if self._capture_result is not None:
+            if self._capture_kind == "title" and text:
+                self._capture_result.title = self._capture_result.title or text
+            elif self._capture_kind == "price":
+                self._capture_result.price_texts.append(text)
+        self._capture_tag = None
+        self._capture_kind = None
+        self._capture_result = None
+        self._capture_text.clear()
+
+    def handle_data(self, data: str) -> None:
+        if self._capture_tag is not None:
+            self._capture_text.append(data)
+
+    def _active_result(self) -> _ParsedSearchResult | None:
+        return next(
+            (result for result in reversed(self._article_stack) if result is not None),
+            None,
+        )
+
+    def _start_capture(
+        self,
+        tag: str,
+        kind: Literal["title", "price"],
+        result: _ParsedSearchResult,
+    ) -> None:
+        self._capture_tag = tag
+        self._capture_kind = kind
+        self._capture_result = result
+        self._capture_depth = 1
+        self._capture_text.clear()
+
+
 def extract_price_from_html(
     html_text: str, game: str, currency: str = "EUR"
 ) -> str | None:
     """Return the best matching Steam product price, or None if none matches."""
-    if not html_text:
-        return None
+    return inspect_search_html(html_text, game, currency).price
 
-    result_items = re.findall(
-        r'<article\b[^>]*class="item[^"\\]*(?:"[^"]*)?"[^>]*>.*?</article>',
-        html_text,
-        re.DOTALL,
-    )
+
+def inspect_search_html(
+    html_text: str, game: str, currency: str = "EUR"
+) -> SearchHtmlInspection:
+    """Return a matching price and counts useful for detecting markup changes."""
+    if not html_text:
+        return SearchHtmlInspection(None, 0, 0, 0, 0)
+
+    parser = _SearchResultsParser()
+    parser.feed(html_text)
+    parser.close()
+
     best_price: str | None = None
     best_score = -1.0
-    for item in result_items:
-        title_match = re.search(
-            r'<span[^>]*class="title"[^>]*title="([^"]+)"', item, re.DOTALL
-        )
-        if not title_match:
-            title_match = re.search(
-                r'<span[^>]*class="title"[^>]*>(.*?)</span>', item, re.DOTALL
-            )
-        if not title_match:
-            title_match = re.search(r'<a[^>]*title="([^"]+)"', item, re.DOTALL)
-        if not title_match:
+    title_elements = 0
+    title_matches = 0
+    price_elements = 0
+    for item in parser.results:
+        title_text = item.title or item.anchor_title
+        if not title_text:
             continue
+        title_elements += 1
 
-        title_text = html.unescape(re.sub(r"<[^>]+>", "", title_match.group(1))).strip()
-        href_match = re.search(r'<a\b[^>]*href="([^"]+)"', item, re.DOTALL)
-        href = html.unescape(href_match.group(1)) if href_match else ""
         # Keep a local guard in case the site's Steam filter is ignored or changes.
-        if not _is_steam_result(title_text, href):
+        if not _is_steam_result(title_text, item.href or ""):
             continue
 
         score = _title_match_score(game, title_text)
-        if score is None or score <= best_score:
+        if score is None:
             continue
+        title_matches += 1
 
-        price_match = re.search(
-            r'<div[^>]*class="price"[^>]*>(.*?)</div>', item, re.DOTALL
-        )
-        if price_match:
-            price_text = html.unescape(re.sub(r"<[^>]+>", "", price_match.group(1)))
-            price_text = price_text.replace("\xa0", "").strip()
+        price_elements += item.price_elements
+        if score <= best_score:
+            continue
+        for raw_price_text in item.price_texts:
+            price_text = raw_price_text.replace("\xa0", "").strip()
             if (
                 price_text
                 and parse_price(price_text, currency, source="instant") is not None
             ):
                 best_price = price_text
                 best_score = score
+                break
 
-    return best_price
+    return SearchHtmlInspection(
+        best_price,
+        len(parser.results),
+        title_elements,
+        title_matches,
+        price_elements,
+    )
 
 
 def _is_steam_result(title: str, href: str) -> bool:
@@ -200,19 +324,29 @@ def _title_match_score(game: str, result_title: str) -> float | None:
 
 
 def get_price(
-    game: str, session: HttpSession | None = None, currency: str = "EUR"
+    game: str,
+    session: HttpSession | None = None,
+    currency: str = "EUR",
+    *,
+    inspection_callback: Callable[[SearchHtmlInspection], None] | None = None,
 ) -> str | None:
     """Fetch a game's Instant Gaming price, reusing a supplied session."""
     if session is None:
         with requests.Session() as default_session:
             return _get_price_with_session(
-                game, cast(HttpSession, default_session), currency
+                game,
+                cast(HttpSession, default_session),
+                currency,
+                inspection_callback,
             )
-    return _get_price_with_session(game, session, currency)
+    return _get_price_with_session(game, session, currency, inspection_callback)
 
 
 def _get_price_with_session(
-    game: str, session: HttpSession, currency: str
+    game: str,
+    session: HttpSession,
+    currency: str,
+    inspection_callback: Callable[[SearchHtmlInspection], None] | None = None,
 ) -> str | None:
     """Request the Steam-filtered search results and parse the best title match."""
     url = "https://www.instant-gaming.com/en/search/"
@@ -230,7 +364,10 @@ def _get_price_with_session(
         raise requests.HTTPError(
             f"Instant Gaming returned HTTP {response.status_code} for {game!r}."
         )
-    return extract_price_from_html(response.text, game, currency)
+    inspection = inspect_search_html(response.text, game, currency)
+    if inspection_callback is not None:
+        inspection_callback(inspection)
+    return inspection.price
 
 
 def parse_price(

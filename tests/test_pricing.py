@@ -1,11 +1,18 @@
 """Tests for Instant Gaming Steam product matching and price parsing."""
 
 import unittest
+from pathlib import Path
 from unittest.mock import Mock
 
 import requests
 
-from pricing import extract_price_from_html, get_price, parse_price
+from pricing import (
+    SearchHtmlInspection,
+    extract_price_from_html,
+    get_price,
+    inspect_search_html,
+    parse_price,
+)
 
 
 def result(title: str, url: str, price: str) -> str:
@@ -39,6 +46,22 @@ class InstantGamingMatchingTests(unittest.TestCase):
         )
         self.assertEqual(
             session.get.call_args.kwargs["headers"]["Accept-Language"], "en-US,en;q=0.9"
+        )
+
+    def test_get_price_reports_search_structure_to_callback(self) -> None:
+        session = Mock()
+        session.get.return_value = Mock(
+            status_code=200,
+            text=result("Hades - PC (Steam)", "/hades-pc-steam/", "19.30€"),
+        )
+        inspections: list[SearchHtmlInspection] = []
+
+        price = get_price("Hades", session, inspection_callback=inspections.append)
+
+        self.assertEqual(price, "19.30€")
+        self.assertEqual(
+            inspections,
+            [SearchHtmlInspection("19.30€", 1, 1, 1, 1)],
         )
 
     def test_http_failure_is_not_reported_as_missing_offer(self) -> None:
@@ -79,6 +102,20 @@ class InstantGamingMatchingTests(unittest.TestCase):
         )
 
         self.assertEqual(extract_price_from_html(html, "Elden Ring"), "39.29€")
+
+    def test_ignores_lower_scoring_invalid_price_after_exact_match(self) -> None:
+        html = "".join(
+            (
+                result("Hades - PC (Steam)", "/hades-pc-steam/", "19.30€"),
+                result(
+                    "Hades Deluxe Edition - PC (Steam)",
+                    "/hades-deluxe-steam/",
+                    "$24.99",
+                ),
+            )
+        )
+
+        self.assertEqual(extract_price_from_html(html, "Hades"), "19.30€")
 
     def test_ignores_non_steam_products_even_when_the_title_matches(self) -> None:
         html = "".join(
@@ -160,6 +197,137 @@ class InstantGamingMatchingTests(unittest.TestCase):
         )
 
         self.assertEqual(extract_price_from_html(html, "Hades"), "19.30€")
+
+    def test_parses_result_attributes_independent_of_order_and_quote_style(
+        self,
+    ) -> None:
+        html = (
+            "<article data-id='1' class='result item'>"
+            "<a href='/1-buy-hades-pc-steam/' class='cover'></a>"
+            "<span title='Hades - PC (Steam)' data-kind='game' class='title'>"
+            "Hades</span>"
+            "<div data-currency='EUR' class='price'>19.30&nbsp;€</div>"
+            "</article>"
+        )
+
+        self.assertEqual(extract_price_from_html(html, "Hades"), "19.30€")
+
+    def test_parses_price_when_container_has_nested_divs(self) -> None:
+        html = (
+            '<article class="item">'
+            '<a href="/hades-pc-steam/"></a>'
+            '<span class="title">Hades - PC (Steam)</span>'
+            '<div class="price"><div class="currency-icon"></div>'
+            "19.30&nbsp;€</div>"
+            "</article>"
+        )
+
+        self.assertEqual(extract_price_from_html(html, "Hades"), "19.30€")
+
+    def test_selects_first_parseable_price_element(self) -> None:
+        html = (
+            '<article class="item">'
+            '<a href="/hades-pc-steam/"></a>'
+            '<span class="title">Hades - PC (Steam)</span>'
+            '<div class="price">Bonus</div>'
+            '<div class="price">19.30&nbsp;€</div>'
+            "</article>"
+        )
+
+        inspection = inspect_search_html(html, "Hades")
+
+        self.assertEqual(inspection.price, "19.30€")
+        self.assertEqual(inspection.price_elements, 2)
+
+    def test_parses_multiline_tag_with_greater_than_in_attribute(self) -> None:
+        html = (
+            '<article\n data-note="value > marker"\n class="item">'
+            '<a href="/hades-pc-steam/"></a>'
+            '<span class="title">Hades - PC (Steam)</span>'
+            '<div class="price">19.30&nbsp;€</div>'
+            "</article>"
+        )
+
+        self.assertEqual(extract_price_from_html(html, "Hades"), "19.30€")
+
+    def test_keeps_outer_result_active_across_nested_articles(self) -> None:
+        html = (
+            '<article class="item">'
+            '<a href="/hades-pc-steam/"></a>'
+            '<span class="title">Hades - PC (Steam)</span>'
+            '<article class="recommendation">Related games</article>'
+            '<div class="price">19.30&nbsp;€</div>'
+            "</article>"
+        )
+
+        self.assertEqual(extract_price_from_html(html, "Hades"), "19.30€")
+
+    def test_parses_recorded_instant_gaming_fixture(self) -> None:
+        fixture_path = (
+            Path(__file__).parent / "fixtures" / "instant_gaming_search_hades.html"
+        )
+        inspection = inspect_search_html(
+            fixture_path.read_text(encoding="utf-8"), "Hades"
+        )
+
+        self.assertEqual(inspection.price, "19.30€")
+        self.assertEqual(
+            (
+                inspection.result_blocks,
+                inspection.title_elements,
+                inspection.title_matches,
+                inspection.price_elements,
+            ),
+            (1, 1, 1, 1),
+        )
+
+    def test_inspection_distinguishes_empty_results_from_missing_price_markup(
+        self,
+    ) -> None:
+        no_results = inspect_search_html(
+            "<html><body>No results</body></html>", "Hades"
+        )
+        no_match = inspect_search_html(
+            result(
+                "Doom Eternal - PC (Steam)",
+                "/doom-eternal-pc-steam/",
+                "19.99€",
+            ),
+            "Hades",
+        )
+        missing_price = inspect_search_html(
+            '<article class="item"><a href="/hades-pc-steam/"></a>'
+            '<span class="title" title="Hades - PC (Steam)">Hades</span></article>',
+            "Hades",
+        )
+
+        self.assertEqual(
+            (
+                no_results.result_blocks,
+                no_results.title_elements,
+                no_results.title_matches,
+                no_results.price_elements,
+            ),
+            (0, 0, 0, 0),
+        )
+        self.assertEqual(
+            (
+                no_match.result_blocks,
+                no_match.title_elements,
+                no_match.title_matches,
+                no_match.price_elements,
+            ),
+            (1, 1, 0, 0),
+        )
+        self.assertEqual(
+            (
+                missing_price.result_blocks,
+                missing_price.title_elements,
+                missing_price.title_matches,
+                missing_price.price_elements,
+            ),
+            (1, 1, 1, 0),
+        )
 
 
 class PriceParsingTests(unittest.TestCase):

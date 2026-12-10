@@ -107,6 +107,11 @@ def comparison_display(
     return "No", "higher" if ig_value > steam_value else ""
 
 
+def _is_ig_better(value: str) -> bool:
+    """Normalize supported CSV boolean spellings for metrics and filters."""
+    return value.strip().casefold() in {"true", "1", "yes", "ja"}
+
+
 def horizontal_scrollbar_needed(
     column_widths: Sequence[int], viewport_width: int
 ) -> bool:
@@ -121,10 +126,7 @@ def calculate_metrics(rows: Sequence[Mapping[str, str]]) -> dict[str, tuple[str,
         for row in rows
         if (amount := parse_number(row.get("Instant Gaming Savings %", ""))) is not None
     ]
-    cheaper_count = sum(
-        row.get("IG better", "").strip().casefold() in {"true", "1", "yes", "ja"}
-        for row in rows
-    )
+    cheaper_count = sum(_is_ig_better(row.get("IG better", "")) for row in rows)
     average_savings = (
         sum(amount for _, amount in ig_savings) / len(ig_savings)
         if ig_savings
@@ -471,7 +473,7 @@ class PriceDashboard(tk.Tk):
             if query in row.get("Game Name", "").casefold()
             and (
                 selected_filter != "IG cheaper"
-                or row.get("IG better", "").casefold() == "true"
+                or _is_ig_better(row.get("IG better", ""))
             )
             and (
                 selected_filter != "IG price available"

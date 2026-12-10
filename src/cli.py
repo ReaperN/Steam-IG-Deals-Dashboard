@@ -13,7 +13,13 @@ import requests
 
 from csv_export import default_csv_path, write_prices_to_csv
 from dashboard import launch_dashboard
-from pricing import CURRENCY_SYMBOLS, HttpSession, get_price, parse_price
+from pricing import (
+    CURRENCY_SYMBOLS,
+    HttpSession,
+    SearchHtmlInspection,
+    get_price,
+    parse_price,
+)
 from wishlist import COUNTRY_CODE, extract_wishlist_rows, wishlist_url_for_profile
 
 INSTANT_GAMING_REQUEST_DELAY_SECONDS = 0.2
@@ -66,13 +72,19 @@ def scrape_prices(
 
     print(f"📋 Scanning {len(wishlist_rows)} games from the Steam wishlist...")
     results: list[tuple[str, str, str, str]] = []
+    inspections: list[SearchHtmlInspection] = []
     with requests.Session() as session:
         http_session = cast(HttpSession, session)
         for row in wishlist_rows:
             game = row["Game Name"]
             steam_price = row["Steam Price"]
             original_steam_price = row["Original Steam Price"]
-            instant_price = get_price(game, session=http_session, currency=currency)
+            instant_price = get_price(
+                game,
+                session=http_session,
+                currency=currency,
+                inspection_callback=inspections.append,
+            )
             if instant_price:
                 print(f"{game}: {instant_price}")
                 results.append((game, steam_price, instant_price, original_steam_price))
@@ -82,12 +94,78 @@ def scrape_prices(
             # Space out sequential storefront lookups to avoid a request burst.
             time.sleep(INSTANT_GAMING_REQUEST_DELAY_SECONDS)
 
+    _warn_if_search_markup_may_have_changed(inspections)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     saved_path = write_prices_to_csv(
         results, output_path, currency=currency, country_code=country_code
     )
     print(f"💾 CSV saved to: {saved_path}")
     return saved_path
+
+
+def _warn_if_search_markup_may_have_changed(
+    inspections: list[SearchHtmlInspection],
+) -> None:
+    """Warn once when most successful search responses lack expected markup."""
+    minimum_samples = 3
+    warning_fraction = 0.8
+    if len(inspections) >= minimum_samples:
+        missing_result_blocks = sum(
+            inspection.result_blocks == 0 for inspection in inspections
+        )
+        if missing_result_blocks / len(inspections) >= warning_fraction:
+            print(
+                "⚠️ Most Instant Gaming searches had no recognizable product cards. "
+                "The search page markup may have changed.",
+                file=sys.stderr,
+            )
+            return
+
+    result_blocks = sum(inspection.result_blocks for inspection in inspections)
+    if result_blocks >= minimum_samples:
+        missing_titles = sum(
+            inspection.result_blocks - inspection.title_elements
+            for inspection in inspections
+        )
+        if missing_titles / result_blocks >= warning_fraction:
+            print(
+                "⚠️ Most Instant Gaming product cards had no recognizable title. "
+                "The search page markup may have changed.",
+                file=sys.stderr,
+            )
+            return
+
+    title_matches = [
+        inspection for inspection in inspections if inspection.title_matches > 0
+    ]
+    if (
+        len(title_matches) >= minimum_samples
+        and sum(inspection.price_elements == 0 for inspection in title_matches)
+        / len(title_matches)
+        >= warning_fraction
+    ):
+        print(
+            "⚠️ Most matching Instant Gaming products had no recognizable price "
+            "element. The search page markup may have changed.",
+            file=sys.stderr,
+        )
+        return
+
+    products_with_price_elements = [
+        inspection for inspection in title_matches if inspection.price_elements > 0
+    ]
+    if (
+        len(products_with_price_elements) >= minimum_samples
+        and sum(inspection.price is None for inspection in products_with_price_elements)
+        / len(products_with_price_elements)
+        >= warning_fraction
+    ):
+        print(
+            "⚠️ Most matching Instant Gaming products had price elements but no "
+            "parseable prices. Offers may be unavailable or the price format may "
+            "have changed.",
+            file=sys.stderr,
+        )
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -155,12 +233,22 @@ def _run(argv: list[str] | None = None) -> None:
             country_code=args.country,
             currency=args.currency,
         )
+    except requests.RequestException as exc:
+        if isinstance(exc, requests.HTTPError) and exc.response is not None:
+            message = f"HTTP {exc.response.status_code}"
+        elif isinstance(exc, requests.Timeout):
+            message = "request timed out"
+        elif isinstance(exc, requests.ConnectionError):
+            message = "connection failed"
+        else:
+            message = "request failed"
+        print(f"❌ Run failed: network error ({message}).", file=sys.stderr)
+        raise SystemExit(1) from None
     except (
         OSError,
         RuntimeError,
         TypeError,
         ValueError,
-        requests.RequestException,
     ) as exc:
         print(f"❌ Run failed: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
