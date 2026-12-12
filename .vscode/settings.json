@@ -1,3 +1,16 @@
 {
-  "python.defaultInterpreterPath": "${workspaceFolder}\\.venv\\Scripts\\python.exe"
+  "python.defaultInterpreterPath": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
+  "terminal.integrated.profiles.windows": {
+    "Steam Deal Dashboard (PowerShell)": {
+      "path": "pwsh.exe",
+      "args": [
+        "-NoExit",
+        "-ExecutionPolicy",
+        "RemoteSigned",
+        "-File",
+        "${workspaceFolder}\\scripts\\completion.ps1"
+      ]
+    }
+  },
+  "terminal.integrated.defaultProfile.windows": "Steam Deal Dashboard (PowerShell)"
 }

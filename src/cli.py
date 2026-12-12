@@ -15,14 +15,13 @@ from csv_export import default_csv_path, write_prices_to_csv
 from dashboard import launch_dashboard
 from pricing import (
     CURRENCY_SYMBOLS,
+    INSTANT_GAMING_REQUEST_DELAY_SECONDS,
     HttpSession,
     SearchHtmlInspection,
-    get_price,
+    get_offer,
     parse_price,
 )
 from wishlist import COUNTRY_CODE, extract_wishlist_rows, wishlist_url_for_profile
-
-INSTANT_GAMING_REQUEST_DELAY_SECONDS = 0.2
 
 
 def default_output_path() -> Path:
@@ -40,6 +39,7 @@ class CliArguments(argparse.Namespace):
     output: Path = DEFAULT_OUTPUT_PATH
     country: str = COUNTRY_CODE
     currency: str = "EUR"
+    no_gui: bool = False
 
 
 def _wait_for_error_acknowledgement() -> None:
@@ -71,7 +71,7 @@ def scrape_prices(
         parse_price(row["Original Steam Price"], currency, country_code=country_code)
 
     print(f"📋 Scanning {len(wishlist_rows)} games from the Steam wishlist...")
-    results: list[tuple[str, str, str, str]] = []
+    results: list[tuple[str, str, str, str, str]] = []
     inspections: list[SearchHtmlInspection] = []
     with requests.Session() as session:
         http_session = cast(HttpSession, session)
@@ -79,18 +79,31 @@ def scrape_prices(
             game = row["Game Name"]
             steam_price = row["Steam Price"]
             original_steam_price = row["Original Steam Price"]
-            instant_price = get_price(
+            offer = get_offer(
                 game,
                 session=http_session,
                 currency=currency,
                 inspection_callback=inspections.append,
             )
-            if instant_price:
-                print(f"{game}: {instant_price}")
-                results.append((game, steam_price, instant_price, original_steam_price))
+            if offer.price:
+                print(f"{game}: {offer.price} ({offer.availability})")
+                if offer.availability == "Unknown":
+                    print(
+                        "⚠️ Could not determine Instant Gaming availability "
+                        f"for {game}.",
+                        file=sys.stderr,
+                    )
             else:
                 print(f"{game}: ❌ Not found")
-                results.append((game, steam_price, "Not found", original_steam_price))
+            results.append(
+                (
+                    game,
+                    steam_price,
+                    offer.price or "Not found",
+                    original_steam_price,
+                    offer.availability,
+                )
+            )
             # Space out sequential storefront lookups to avoid a request burst.
             time.sleep(INSTANT_GAMING_REQUEST_DELAY_SECONDS)
 
@@ -213,6 +226,11 @@ def _run(argv: list[str] | None = None) -> None:
         default="EUR",
         help="Instant Gaming currency (default: EUR).",
     )
+    parser.add_argument(
+        "--no-gui",
+        action="store_true",
+        help="Save the CSV without opening the dashboard.",
+    )
     args = parser.parse_args(argv, namespace=CliArguments())
     if not re.fullmatch(r"[A-Z]{2}", args.country):
         parser.error("--country must consist of two letters.")
@@ -253,7 +271,8 @@ def _run(argv: list[str] | None = None) -> None:
         print(f"❌ Run failed: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
 
-    launch_dashboard(output_path)
+    if not args.no_gui:
+        launch_dashboard(output_path)
 
 
 if __name__ == "__main__":

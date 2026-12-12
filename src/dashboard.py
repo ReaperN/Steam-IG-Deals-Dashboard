@@ -24,7 +24,7 @@ ACCENT = "#8798F7"
 GREEN = "#48D6A0"
 RED = "#F17D83"
 
-DEFAULT_WINDOW_WIDTH = 1280
+DEFAULT_WINDOW_WIDTH = 1415
 
 
 def initial_window_width(screen_width: int) -> int:
@@ -112,6 +112,10 @@ def _is_ig_better(value: str) -> bool:
     return value.strip().casefold() in {"true", "1", "yes", "ja"}
 
 
+def _ig_available(row: Mapping[str, str]) -> bool:
+    return row.get("Instant Gaming Availability", "").strip() == "In stock"
+
+
 def horizontal_scrollbar_needed(
     column_widths: Sequence[int], viewport_width: int
 ) -> bool:
@@ -124,9 +128,13 @@ def calculate_metrics(rows: Sequence[Mapping[str, str]]) -> dict[str, tuple[str,
     ig_savings = [
         (row, amount)
         for row in rows
-        if (amount := parse_number(row.get("Instant Gaming Savings %", ""))) is not None
+        if _ig_available(row)
+        and (amount := parse_number(row.get("Instant Gaming Savings %", "")))
+        is not None
     ]
-    cheaper_count = sum(_is_ig_better(row.get("IG better", "")) for row in rows)
+    cheaper_count = sum(
+        _ig_available(row) and _is_ig_better(row.get("IG better", "")) for row in rows
+    )
     average_savings = (
         sum(amount for _, amount in ig_savings) / len(ig_savings)
         if ig_savings
@@ -161,6 +169,7 @@ class PriceDashboard(tk.Tk):
         "Original Steam Price",
         "Steam Savings %",
         "Instant Gaming Price",
+        "Instant Gaming Availability",
         "IG better",
         "Overall Savings",
         "Instant Gaming Savings %",
@@ -171,6 +180,7 @@ class PriceDashboard(tk.Tk):
         "Original Steam Price": "Steam original",
         "Steam Savings %": "Steam discount",
         "Instant Gaming Price": "Instant Gaming",
+        "Instant Gaming Availability": "IG availability",
         "IG better": "IG cheaper",
         "Overall Savings": "Savings",
         "Instant Gaming Savings %": "IG discount",
@@ -473,11 +483,14 @@ class PriceDashboard(tk.Tk):
             if query in row.get("Game Name", "").casefold()
             and (
                 selected_filter != "IG cheaper"
-                or _is_ig_better(row.get("IG better", ""))
+                or (_ig_available(row) and _is_ig_better(row.get("IG better", "")))
             )
             and (
                 selected_filter != "IG price available"
-                or parse_number(row.get("Instant Gaming Price", "")) is not None
+                or (
+                    _ig_available(row)
+                    and parse_number(row.get("Instant Gaming Price", "")) is not None
+                )
             )
         ]
         if self.sort_column is not None:
@@ -486,7 +499,13 @@ class PriceDashboard(tk.Tk):
                 numeric_rows: list[tuple[float, dict[str, str]]] = []
                 missing_rows: list[dict[str, str]] = []
                 for row in visible_rows:
-                    value = parse_number(row.get(column, ""))
+                    value = (
+                        None
+                        if column
+                        in {"Instant Gaming Price", "Instant Gaming Savings %"}
+                        and not _ig_available(row)
+                        else parse_number(row.get(column, ""))
+                    )
                     if value is None:
                         missing_rows.append(row)
                     else:
@@ -504,7 +523,9 @@ class PriceDashboard(tk.Tk):
             ig_price = row.get("Instant Gaming Price", "")
             cheaper = row.get("IG better", "").casefold() == "true"
             comparison, tag = comparison_display(
-                ig_price, row.get("Steam Price", ""), cheaper
+                ig_price if _ig_available(row) else "",
+                row.get("Steam Price", ""),
+                cheaper,
             )
             values = (
                 normalize(row.get("Game Name", "")),
@@ -512,6 +533,7 @@ class PriceDashboard(tk.Tk):
                 normalize(row.get("Original Steam Price", "")),
                 normalize(row.get("Steam Savings %", "")),
                 normalize(ig_price),
+                normalize(row.get("Instant Gaming Availability", "")),
                 comparison,
                 normalize(row.get("Overall Savings", "")),
                 normalize(row.get("Instant Gaming Savings %", "")),

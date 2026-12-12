@@ -1,12 +1,13 @@
 """Instant Gaming price lookup and price-string parsing."""
 
 import re
+import time
 import unicodedata
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from html.parser import HTMLParser
 from typing import Literal, Protocol, cast
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 
 import requests
 
@@ -79,6 +80,14 @@ PRICE_NUMBER_PATTERN = (
     r"(?:\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?"
     r"|\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:[.,]\d{1,2})?)"
 )
+INSTANT_GAMING_REQUEST_DELAY_SECONDS = 0.2
+Availability = Literal["In stock", "Out of stock", "Unknown", "Not found"]
+
+
+@dataclass(frozen=True)
+class InstantGamingOffer:
+    price: str | None
+    availability: Availability
 
 
 class HttpResponse(Protocol):
@@ -110,6 +119,7 @@ class SearchHtmlInspection:
     title_elements: int
     title_matches: int
     price_elements: int
+    product_url: str | None = None
 
 
 @dataclass
@@ -238,6 +248,7 @@ def inspect_search_html(
 
     best_price: str | None = None
     best_score = -1.0
+    best_url: str | None = None
     title_elements = 0
     title_matches = 0
     price_elements = 0
@@ -267,6 +278,7 @@ def inspect_search_html(
             ):
                 best_price = price_text
                 best_score = score
+                best_url = item.href
                 break
 
     return SearchHtmlInspection(
@@ -275,6 +287,7 @@ def inspect_search_html(
         title_elements,
         title_matches,
         price_elements,
+        best_url,
     )
 
 
@@ -340,6 +353,63 @@ def get_price(
                 inspection_callback,
             )
     return _get_price_with_session(game, session, currency, inspection_callback)
+
+
+class _AvailabilityParser(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.values: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        attributes = dict(attrs)
+        if tag == "meta" and attributes.get("itemprop") == "availability":
+            self.values.append(attributes.get("content") or "")
+
+
+def get_offer(
+    game: str,
+    session: HttpSession,
+    currency: str = "EUR",
+    *,
+    inspection_callback: Callable[[SearchHtmlInspection], None] | None = None,
+) -> InstantGamingOffer:
+    """Fetch the matching price and verify its stock on the product page."""
+    inspections: list[SearchHtmlInspection] = []
+    price = _get_price_with_session(game, session, currency, inspections.append)
+    inspection = inspections[0]
+    if inspection_callback is not None:
+        inspection_callback(inspection)
+    if price is None:
+        return InstantGamingOffer(None, "Not found")
+    if not inspection.product_url:
+        return InstantGamingOffer(price, "Unknown")
+
+    url = urljoin("https://www.instant-gaming.com/", inspection.product_url)
+    parsed_url = urlsplit(url)
+    if parsed_url.scheme != "https" or parsed_url.netloc != "www.instant-gaming.com":
+        raise ValueError("Instant Gaming search returned an invalid product URL.")
+    time.sleep(INSTANT_GAMING_REQUEST_DELAY_SECONDS)
+    response = session.get(url, params={}, headers=HEADERS, timeout=20)
+    if response.status_code != 200:
+        raise requests.HTTPError(
+            f"Instant Gaming product page returned HTTP {response.status_code} "
+            f"for {game!r}."
+        )
+    parser = _AvailabilityParser()
+    parser.feed(response.text)
+    parser.close()
+    if len(parser.values) == 1:
+        if parser.values[0] in {
+            "http://schema.org/InStock",
+            "https://schema.org/InStock",
+        }:
+            return InstantGamingOffer(price, "In stock")
+        if parser.values[0] in {
+            "http://schema.org/OutOfStock",
+            "https://schema.org/OutOfStock",
+        }:
+            return InstantGamingOffer(price, "Out of stock")
+    return InstantGamingOffer(price, "Unknown")
 
 
 def _get_price_with_session(

@@ -16,6 +16,7 @@ FIELDNAMES = [
     "Steam Price",
     "Original Steam Price",
     "Instant Gaming Price",
+    "Instant Gaming Availability",
     "IG better",
     "Overall Savings",
     "Overall Savings %",
@@ -106,17 +107,20 @@ def _write_prices_to_csv(
                     original_steam_price = ""
                 else:
                     raise ValueError("CSV result tuples must contain at least 3 values")
+                availability = row[4] if len(row) >= 5 else "Unknown"
             else:
                 game_name = row.get("Game Name", "")
                 steam_price = row.get("Steam Price", "")
                 instant_price = row.get("Instant Gaming Price", "")
                 original_steam_price = row.get("Original Steam Price", "")
+                availability = row.get("Instant Gaming Availability", "Unknown")
 
             steam_value = parse_price(steam_price, currency, country_code=country_code)
             original_value = parse_price(
                 original_steam_price, currency, country_code=country_code
             )
-            instant_value = parse_price(instant_price, currency, source="instant")
+            parsed_instant = parse_price(instant_price, currency, source="instant")
+            instant_value = parsed_instant if availability == "In stock" else None
             ig_better = (
                 instant_value < steam_value
                 if steam_value is not None and instant_value is not None
@@ -149,6 +153,7 @@ def _write_prices_to_csv(
                     "Steam Price": sanitize_csv_text(steam_price),
                     "Original Steam Price": sanitize_csv_text(original_steam_price),
                     "Instant Gaming Price": sanitize_csv_text(instant_price),
+                    "Instant Gaming Availability": sanitize_csv_text(availability),
                     "IG better": ig_better,
                     "Overall Savings": absolute_savings,
                     "Overall Savings %": absolute_percentage,

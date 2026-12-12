@@ -13,7 +13,8 @@ class CsvExportTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             output_path = Path(directory) / "prices.csv"
             write_prices_to_csv(
-                [("Example Game", "20.00€", "15.00€", "25.00€")], output_path
+                [("Example Game", "20.00€", "15.00€", "25.00€", "In stock")],
+                output_path,
             )
 
             with output_path.open(encoding="utf-8-sig", newline="") as handle:
@@ -48,7 +49,9 @@ class CsvExportTests(unittest.TestCase):
     def test_free_steam_game_has_zero_savings(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             output_path = Path(directory) / "prices.csv"
-            write_prices_to_csv([("Game", "Free", "1.00€", "")], output_path)
+            write_prices_to_csv(
+                [("Game", "Free", "1.00€", "", "In stock")], output_path
+            )
             with output_path.open(encoding="utf-8-sig", newline="") as handle:
                 row = next(csv.DictReader(handle))
 
@@ -79,7 +82,7 @@ class CsvExportTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             output_path = Path(directory) / "prices.csv"
             write_prices_to_csv(
-                [("Example", "$20.00", "$15.00", "$25.00")],
+                [("Example", "$20.00", "$15.00", "$25.00", "In stock")],
                 output_path,
                 currency="USD",
                 country_code="US",
@@ -88,6 +91,26 @@ class CsvExportTests(unittest.TestCase):
                 row = next(csv.DictReader(handle))
         self.assertEqual(row["IG better"], "True")
         self.assertEqual(row["Overall Savings"], "10.00 USD")
+
+    def test_unavailable_prices_are_retained_but_not_compared(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "prices.csv"
+            write_prices_to_csv(
+                [
+                    ("Sold out", "8€", "1€", "10€", "Out of stock"),
+                    ("Unknown", "8€", "1€", "10€", "Unknown"),
+                ],
+                path,
+            )
+            with path.open(encoding="utf-8-sig", newline="") as handle:
+                rows = list(csv.DictReader(handle))
+        for row, status in zip(rows, ("Out of stock", "Unknown"), strict=True):
+            self.assertEqual(row["Instant Gaming Price"], "1€")
+            self.assertEqual(row["Instant Gaming Availability"], status)
+            self.assertEqual(row["IG better"], "")
+            self.assertEqual(row["Instant Gaming Savings"], "")
+            self.assertEqual(row["Instant Gaming Savings %"], "")
+            self.assertEqual(row["Overall Savings"], "2.00€")
 
 
 if __name__ == "__main__":
