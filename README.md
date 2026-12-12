@@ -81,6 +81,17 @@ python main.py
 Supported inputs include Steam vanity URLs (`/id/NAME/`), numeric Steam IDs
 (`/profiles/STEAMID64/`), and bare profile identifiers.
 
+On Windows, the workspace defines a VS Code terminal profile named
+`Steam Deal Dashboard (PowerShell)` that loads a project-local prototype for
+completing `python main.py --` options with Tab. Open a new regular terminal
+with that profile from the terminal dropdown. The PowerShell extension's
+integrated console and terminals opened before the profile was configured do
+not load it automatically. To use the prototype in an existing PowerShell
+terminal instead, run `. .\scripts\completion.ps1` once in that terminal.
+Neither option modifies your PowerShell profile or virtual environment. The
+prototype registers a completer for `python` in that terminal, which can
+replace another Python completer there.
+
 ### Command-line options
 
 These options also work with the EXE when launched from PowerShell.
@@ -91,6 +102,7 @@ These options also work with the EXE when launched from PowerShell.
 | `--output` | Output CSV path | `steam_prices.csv` |
 | `--country` | Two-letter Steam price-region code | `DE` |
 | `--currency` | Instant Gaming currency code | `EUR` |
+| `--no-gui` | Save the CSV without opening the dashboard | Dashboard opens |
 
 For example:
 
@@ -120,6 +132,8 @@ Instant Gaming search uses the selected currency and the Steam filter; the
 program also checks platform and title locally. Exact titles are preferred,
 while known edition suffixes and digit variants are allowed. A GOG offer is
 not treated as a Steam key price, even if the same game exists on Steam.
+For each matching price, the product page is also checked for availability.
+This adds a request per matching game and may make a scan take longer.
 
 The program does not specifically compare bundles or their contents. Steam
 provides the relevant purchase option; Instant Gaming offers with matching
@@ -131,9 +145,10 @@ Neither website provides these interfaces as stable, versioned public APIs.
 Changes to their endpoints or search results may require updates. If no
 matching Steam offer with a price is found, the CSV contains `Not found`.
 HTTP errors or unexpected currencies abort the run rather than being reported
-as missing offers or producing an incorrect comparison. The comparison uses the
-selected Steam region; different purchase regions, activation restrictions,
-and additional Instant Gaming fees are not considered.
+as missing offers or producing an incorrect comparison. If availability cannot
+be determined, it is shown as `Unknown` and a warning is printed. The comparison
+uses the selected Steam region; different purchase regions, activation
+restrictions, and additional Instant Gaming fees are not considered.
 Network errors are reported without printing request URLs, which may contain
 the Steam profile identifier.
 If most searches lack recognizable product cards, titles, or parseable prices,
@@ -154,9 +169,8 @@ before export. An empty search field loses focus when clicking elsewhere in the
 dashboard. The dashboard opens wide enough to show all columns when the screen
 allows it.
 
-From version `v0.2.0`, CSV column names are in English. CSV files from earlier
-versions are not compatible with this dashboard; run a new export to create a
-file in the current format.
+The dashboard requires the availability column. CSV files created before this
+column was introduced must be regenerated with a new scan.
 
 The exported columns include:
 
@@ -165,6 +179,7 @@ The exported columns include:
 | `Game Name` | Wishlist title |
 | `Steam Price`, `Original Steam Price` | Current and original Steam prices |
 | `Instant Gaming Price` | Matching Instant Gaming price, or `Not found` |
+| `Instant Gaming Availability` | `In stock`, `Out of stock`, `Unknown`, or `Not found` |
 | `IG better` | Whether Instant Gaming is cheaper than the current Steam price |
 | `Overall Savings`, `Overall Savings %` | Savings against the lowest available price |
 | `Steam Savings`, `Steam Savings %` | Savings against the current Steam price |
@@ -173,6 +188,9 @@ The exported columns include:
 Savings use the original Steam price as the baseline when available, otherwise
 the current Steam price. `IG better` is empty if either current comparison price
 is unavailable. Percentages are empty when the baseline is zero.
+An out-of-stock or unknown offer keeps its displayed price but is excluded from
+Instant Gaming comparisons, savings, deal metrics, price filters, and price
+sorting; it is placed after available prices when sorting by Instant Gaming price.
 
 Dashboard summary cards describe the full wishlist, even when the table is
 filtered. The average and best deal use available Instant Gaming savings

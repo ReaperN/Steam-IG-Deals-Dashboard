@@ -3,6 +3,20 @@
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and uses [Semantic Versioning](https://semver.org/).
 
+## [0.5.0] - 2026-12-12
+
+### Added in 0.5.0
+
+- Check Instant Gaming product availability and display it in the CSV and dashboard.
+- Add `--no-gui` to export without opening the dashboard.
+- Add an optional PowerShell argument-completion prototype.
+
+### Changed in 0.5.0
+
+- Exclude out-of-stock and unknown Instant Gaming offers from deal comparisons.
+- Require the new availability column when opening a CSV; older exports must be regenerated.
+- Request the product page for each matching Instant Gaming offer.
+
 ## [0.4.0] - 2026-12-10
 
 ### Added in 0.4.0
@@ -68,6 +82,7 @@ and uses [Semantic Versioning](https://semver.org/).
 
 - Initial Windows release with a standalone EXE and license notices.
 
+[0.5.0]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/tag/v0.5.0
 [0.4.0]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/tag/v0.4.0
 [0.3.1]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/tag/v0.3.1
 [0.3.0]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/tag/v0.3.0

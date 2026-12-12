@@ -7,14 +7,14 @@ import traceback
 import unittest
 from collections.abc import Callable
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import requests
 
 import cli
 import csv_export
 import dashboard
-from pricing import SearchHtmlInspection
+from pricing import InstantGamingOffer, SearchHtmlInspection
 
 
 class CliTests(unittest.TestCase):
@@ -90,6 +90,19 @@ class CliTests(unittest.TestCase):
         )
         launch_dashboard.assert_called_once_with(output_path)
 
+    def test_no_gui_scans_without_opening_dashboard(self) -> None:
+        output_path = Path("prices.csv")
+        with (
+            patch.object(cli, "scrape_prices", return_value=output_path) as scrape,
+            patch.object(cli, "launch_dashboard") as launch_dashboard,
+        ):
+            cli.main(["--profile-url", "example", "--no-gui"])
+
+        scrape.assert_called_once_with(
+            "example", cli.DEFAULT_OUTPUT_PATH, country_code="DE", currency="EUR"
+        )
+        launch_dashboard.assert_not_called()
+
     def test_passes_normalized_region_and_currency_to_scraper(self) -> None:
         output_path = Path("steam_prices.csv")
         with (
@@ -123,7 +136,9 @@ class CliTests(unittest.TestCase):
         with (
             tempfile.TemporaryDirectory() as directory,
             patch.object(cli, "extract_wishlist_rows", return_value=rows) as wishlist,
-            patch.object(cli, "get_price", return_value="$15.00") as get_price,
+            patch.object(
+                cli, "get_offer", return_value=InstantGamingOffer("$15.00", "In stock")
+            ) as get_price,
             patch.object(cli.time, "sleep"),
         ):
             output_path = Path(directory) / "prices.csv"
@@ -134,6 +149,69 @@ class CliTests(unittest.TestCase):
         self.assertEqual(wishlist.call_args.kwargs["country_code"], "US")
         self.assertEqual(get_price.call_args.kwargs["currency"], "USD")
         self.assertEqual(row["Overall Savings"], "10.00 USD")
+
+    def test_scrape_exports_out_of_stock_price_without_treating_it_as_a_deal(
+        self,
+    ) -> None:
+        rows = [
+            {
+                "Game Name": "Orwell",
+                "Steam Price": "8€",
+                "Original Steam Price": "10€",
+            }
+        ]
+        session = Mock()
+        session.get.side_effect = [
+            Mock(
+                status_code=200,
+                text='<article class="item"><a href="/orwell-steam/"></a>'
+                '<span class="title">Orwell (Steam)</span>'
+                '<div class="price">0.99€</div></article>',
+            ),
+            Mock(
+                status_code=200,
+                text='<meta itemprop="availability" '
+                'content="http://schema.org/OutOfStock">',
+            ),
+        ]
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.object(cli, "extract_wishlist_rows", return_value=rows),
+            patch.object(cli.requests, "Session") as session_factory,
+            patch.object(cli.time, "sleep"),
+        ):
+            session_factory.return_value.__enter__.return_value = session
+            path = Path(directory) / "prices.csv"
+            cli.scrape_prices("example", path)
+            with path.open(encoding="utf-8-sig", newline="") as handle:
+                row = next(csv.DictReader(handle))
+        self.assertEqual(row["Instant Gaming Price"], "0.99€")
+        self.assertEqual(row["Instant Gaming Availability"], "Out of stock")
+        self.assertEqual(row["IG better"], "")
+        self.assertEqual(row["Overall Savings"], "2.00€")
+
+    def test_unknown_availability_warns_and_does_not_count_as_deal(self) -> None:
+        rows = [
+            {"Game Name": "Example", "Steam Price": "8€", "Original Steam Price": ""}
+        ]
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.object(cli, "extract_wishlist_rows", return_value=rows),
+            patch.object(
+                cli, "get_offer", return_value=InstantGamingOffer("1€", "Unknown")
+            ),
+            patch.object(cli.time, "sleep"),
+            patch.object(cli.sys, "stderr", new=io.StringIO()) as error_output,
+        ):
+            path = Path(directory) / "prices.csv"
+            cli.scrape_prices("example", path)
+            with path.open(encoding="utf-8-sig", newline="") as handle:
+                row = next(csv.DictReader(handle))
+        self.assertIn(
+            "Could not determine Instant Gaming availability", error_output.getvalue()
+        )
+        self.assertEqual(row["Instant Gaming Availability"], "Unknown")
+        self.assertEqual(row["IG better"], "")
 
     def test_warns_once_when_most_searches_have_no_result_cards(self) -> None:
         rows = [
@@ -150,14 +228,15 @@ class CliTests(unittest.TestCase):
             *,
             inspection_callback: Callable[[SearchHtmlInspection], None] | None = None,
             **_kwargs: object,
-        ) -> None:
+        ) -> InstantGamingOffer:
             if inspection_callback is not None:
                 inspection_callback(SearchHtmlInspection(None, 0, 0, 0, 0))
+            return InstantGamingOffer(None, "Not found")
 
         with (
             tempfile.TemporaryDirectory() as directory,
             patch.object(cli, "extract_wishlist_rows", return_value=rows),
-            patch.object(cli, "get_price", side_effect=empty_search),
+            patch.object(cli, "get_offer", side_effect=empty_search),
             patch.object(cli.time, "sleep"),
             patch.object(cli.sys, "stderr", new=io.StringIO()) as error_output,
         ):
@@ -188,14 +267,15 @@ class CliTests(unittest.TestCase):
             *,
             inspection_callback: Callable[[SearchHtmlInspection], None] | None = None,
             **_kwargs: object,
-        ) -> None:
+        ) -> InstantGamingOffer:
             if inspection_callback is not None:
                 inspection_callback(SearchHtmlInspection(None, 1, 1, 1, 0))
+            return InstantGamingOffer(None, "Not found")
 
         with (
             tempfile.TemporaryDirectory() as directory,
             patch.object(cli, "extract_wishlist_rows", return_value=rows),
-            patch.object(cli, "get_price", side_effect=missing_price),
+            patch.object(cli, "get_offer", side_effect=missing_price),
             patch.object(cli.time, "sleep"),
             patch.object(cli.sys, "stderr", new=io.StringIO()) as error_output,
         ):
@@ -218,14 +298,15 @@ class CliTests(unittest.TestCase):
             *,
             inspection_callback: Callable[[SearchHtmlInspection], None] | None = None,
             **_kwargs: object,
-        ) -> None:
+        ) -> InstantGamingOffer:
             if inspection_callback is not None:
                 inspection_callback(SearchHtmlInspection(None, 1, 1, 1, 1))
+            return InstantGamingOffer(None, "Not found")
 
         with (
             tempfile.TemporaryDirectory() as directory,
             patch.object(cli, "extract_wishlist_rows", return_value=rows),
-            patch.object(cli, "get_price", side_effect=unparseable_price),
+            patch.object(cli, "get_offer", side_effect=unparseable_price),
             patch.object(cli.time, "sleep"),
             patch.object(cli.sys, "stderr", new=io.StringIO()) as error_output,
         ):
@@ -248,14 +329,15 @@ class CliTests(unittest.TestCase):
             *,
             inspection_callback: Callable[[SearchHtmlInspection], None] | None = None,
             **_kwargs: object,
-        ) -> None:
+        ) -> InstantGamingOffer:
             if inspection_callback is not None:
                 inspection_callback(SearchHtmlInspection(None, 1, 0, 0, 0))
+            return InstantGamingOffer(None, "Not found")
 
         with (
             tempfile.TemporaryDirectory() as directory,
             patch.object(cli, "extract_wishlist_rows", return_value=rows),
-            patch.object(cli, "get_price", side_effect=missing_title),
+            patch.object(cli, "get_offer", side_effect=missing_title),
             patch.object(cli.time, "sleep"),
             patch.object(cli.sys, "stderr", new=io.StringIO()) as error_output,
         ):
@@ -278,14 +360,15 @@ class CliTests(unittest.TestCase):
             *,
             inspection_callback: Callable[[SearchHtmlInspection], None] | None = None,
             **_kwargs: object,
-        ) -> None:
+        ) -> InstantGamingOffer:
             if inspection_callback is not None:
                 inspection_callback(SearchHtmlInspection(None, 0, 0, 0, 0))
+            return InstantGamingOffer(None, "Not found")
 
         with (
             tempfile.TemporaryDirectory() as directory,
             patch.object(cli, "extract_wishlist_rows", return_value=rows),
-            patch.object(cli, "get_price", side_effect=empty_search),
+            patch.object(cli, "get_offer", side_effect=empty_search),
             patch.object(cli.time, "sleep"),
             patch.object(cli.sys, "stderr", new=io.StringIO()) as error_output,
         ):
@@ -300,7 +383,7 @@ class CliTests(unittest.TestCase):
         with (
             tempfile.TemporaryDirectory() as directory,
             patch.object(cli, "extract_wishlist_rows", return_value=rows),
-            patch.object(cli, "get_price") as get_price,
+            patch.object(cli, "get_offer") as get_price,
         ):
             output_path = Path(directory) / "prices.csv"
             output_path.write_text("existing", encoding="utf-8")

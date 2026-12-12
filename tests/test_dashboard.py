@@ -1,5 +1,6 @@
 """Tests for dashboard startup and frozen-console detachment."""
 
+import csv
 import tempfile
 import unittest
 from collections.abc import Callable
@@ -8,7 +9,7 @@ from tkinter import Event, Misc
 from unittest.mock import Mock, patch
 
 import dashboard
-from csv_export import write_prices_to_csv
+from csv_export import FIELDNAMES, write_prices_to_csv
 
 
 class DashboardTests(unittest.TestCase):
@@ -84,7 +85,7 @@ class DashboardTests(unittest.TestCase):
     def test_reads_exported_english_schema_and_calculates_savings(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "prices.csv"
-            write_prices_to_csv([("Example", "20€", "15€", "25€")], path)
+            write_prices_to_csv([("Example", "20€", "15€", "25€", "In stock")], path)
             rows = dashboard.read_csv(path)
 
         self.assertEqual(rows[0]["Overall Savings"], "10.00€")
@@ -111,6 +112,7 @@ class DashboardTests(unittest.TestCase):
                 "25€",
                 "20.00%",
                 "15€",
+                "In stock",
                 "Yes",
                 "10.00€",
                 "40.00%",
@@ -130,13 +132,28 @@ class DashboardTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "missing required columns"):
                 dashboard.read_csv(path)
 
+    def test_old_csv_without_availability_requires_new_scan(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "old.csv"
+            with path.open("w", encoding="utf-8", newline="") as handle:
+                writer = csv.writer(handle)
+                writer.writerow(
+                    [
+                        field
+                        for field in FIELDNAMES
+                        if field != "Instant Gaming Availability"
+                    ]
+                )
+            with self.assertRaisesRegex(ValueError, "Instant Gaming Availability"):
+                dashboard.read_csv(path)
+
     def test_english_filters_and_search_select_expected_rows(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "prices.csv"
             write_prices_to_csv(
                 [
-                    ("Cheaper", "20€", "15€", ""),
-                    ("Higher", "20€", "25€", ""),
+                    ("Cheaper", "20€", "15€", "", "In stock"),
+                    ("Higher", "20€", "25€", "", "In stock"),
                     ("Missing", "20€", "Not found", ""),
                 ],
                 path,
@@ -174,11 +191,18 @@ class DashboardTests(unittest.TestCase):
 
     def test_ig_cheaper_filter_uses_the_same_normalization_as_metrics(self) -> None:
         rows = [
-            {"Game Name": "True", "IG better": " TRUE "},
-            {"Game Name": "Yes", "IG better": "yes"},
-            {"Game Name": "One", "IG better": "1"},
-            {"Game Name": "Ja", "IG better": " Ja "},
-            {"Game Name": "No", "IG better": "false"},
+            {
+                "Game Name": name,
+                "IG better": value,
+                "Instant Gaming Availability": "In stock",
+            }
+            for name, value in (
+                ("True", " TRUE "),
+                ("Yes", "yes"),
+                ("One", "1"),
+                ("Ja", " Ja "),
+                ("No", "false"),
+            )
         ]
         self.assertEqual(dashboard.calculate_metrics(rows)["cheaper"][0], "4")
 
@@ -228,8 +252,8 @@ class DashboardTests(unittest.TestCase):
             path = Path(directory) / "prices.csv"
             write_prices_to_csv(
                 [
-                    ("High", "$1,299", "$1,400", ""),
-                    ("Low", "$200", "$100", ""),
+                    ("High", "$1,299", "$1,400", "", "In stock"),
+                    ("Low", "$200", "$100", "", "In stock"),
                 ],
                 path,
                 currency="USD",
@@ -266,9 +290,17 @@ class DashboardTests(unittest.TestCase):
         self,
     ) -> None:
         rows = [
-            {"Game Name": "Low", "Instant Gaming Savings %": "10%"},
+            {
+                "Game Name": "Low",
+                "Instant Gaming Savings %": "10%",
+                "Instant Gaming Availability": "In stock",
+            },
             {"Game Name": "Missing", "Instant Gaming Savings %": ""},
-            {"Game Name": "High", "Instant Gaming Savings %": "50%"},
+            {
+                "Game Name": "High",
+                "Instant Gaming Savings %": "50%",
+                "Instant Gaming Availability": "In stock",
+            },
         ]
 
         with tempfile.TemporaryDirectory() as directory:
@@ -301,6 +333,58 @@ class DashboardTests(unittest.TestCase):
                         ],
                         expected,
                     )
+
+    def test_out_of_stock_excluded_from_deals_filters_and_sorting(self) -> None:
+        rows = [
+            {
+                "Game Name": "Sold out",
+                "Instant Gaming Price": "1€",
+                "Instant Gaming Availability": "Out of stock",
+                "IG better": "True",
+                "Instant Gaming Savings %": "90%",
+            },
+            {
+                "Game Name": "Available",
+                "Instant Gaming Price": "5€",
+                "Instant Gaming Availability": "In stock",
+                "IG better": "True",
+                "Instant Gaming Savings %": "50%",
+            },
+        ]
+        metrics = dashboard.calculate_metrics(rows)
+        self.assertEqual(metrics["cheaper"][0], "1")
+        self.assertEqual(metrics["best"], ("50.0%", "Available"))
+        for selected, reverse, expected in (
+            ("All games", False, ["Available", "Sold out"]),
+            ("All games", True, ["Available", "Sold out"]),
+            ("IG cheaper", False, ["Available"]),
+            ("IG price available", False, ["Available"]),
+        ):
+            with self.subTest(selected=selected, reverse=reverse):
+                window = Mock(spec=dashboard.PriceDashboard)
+                window.rows = rows
+                window.search_var = Mock()
+                window.search_var.get.return_value = ""
+                window.filter_var = Mock()
+                window.filter_var.get.return_value = selected
+                window.sort_column = "Instant Gaming Price"
+                window.sort_reverse = reverse
+                window.numeric_columns = dashboard.PriceDashboard.numeric_columns
+                window.tree = Mock()
+                window.tree.get_children.return_value = ()
+                window.status_label = Mock()
+                window.csv_path = Path("prices.csv")
+                dashboard.PriceDashboard._render_table(window)  # pyright: ignore[reportPrivateUsage]
+                self.assertEqual(
+                    [
+                        call.kwargs["values"][0]
+                        for call in window.tree.insert.call_args_list
+                    ],
+                    expected,
+                )
+                if selected == "All games":
+                    sold_out = window.tree.insert.call_args_list[-1].kwargs["values"]
+                    self.assertEqual(sold_out[4:7], ("1€", "Out of stock", "—"))
 
     def test_detaches_console_after_frozen_dashboard_is_created(self) -> None:
         kernel32 = Mock()

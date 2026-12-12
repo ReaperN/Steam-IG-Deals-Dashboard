@@ -9,6 +9,7 @@ import requests
 from pricing import (
     SearchHtmlInspection,
     extract_price_from_html,
+    get_offer,
     get_price,
     inspect_search_html,
     parse_price,
@@ -27,6 +28,75 @@ def result(title: str, url: str, price: str) -> str:
 
 
 class InstantGamingMatchingTests(unittest.TestCase):
+    def test_offer_reads_stock_from_the_selected_product_page(self) -> None:
+        search = result(
+            "Orwell: Keeping an Eye On You - PC (Steam)",
+            "https://www.instant-gaming.com/en/2917-buy-orwell-steam/",
+            "0.99€",
+        )
+        session = Mock()
+        session.get.side_effect = [
+            Mock(status_code=200, text=search),
+            Mock(
+                status_code=200,
+                text='<meta itemprop="availability" '
+                'content="http://schema.org/OutOfStock" />',
+            ),
+        ]
+
+        offer = get_offer("Orwell: Keeping an Eye On You", session)
+
+        self.assertEqual((offer.price, offer.availability), ("0.99€", "Out of stock"))
+        self.assertEqual(session.get.call_count, 2)
+
+    def test_offer_marks_unrecognized_stock_as_unknown(self) -> None:
+        session = Mock()
+        session.get.side_effect = [
+            Mock(status_code=200, text=result("Hades (Steam)", "/hades-steam/", "1€")),
+            Mock(status_code=200, text="<html></html>"),
+        ]
+        offer = get_offer("Hades", session)
+        self.assertEqual((offer.price, offer.availability), ("1€", "Unknown"))
+
+    def test_product_page_failure_is_not_reported_as_missing(self) -> None:
+        session = Mock()
+        session.get.side_effect = [
+            Mock(status_code=200, text=result("Hades (Steam)", "/hades-steam/", "1€")),
+            Mock(status_code=429),
+        ]
+        with self.assertRaisesRegex(requests.HTTPError, "429"):
+            get_offer("Hades", session)
+
+    def test_offer_rejects_external_product_links(self) -> None:
+        session = Mock()
+        session.get.return_value = Mock(
+            status_code=200,
+            text=result("Hades (Steam)", "https://example.com/hades-steam/", "1€"),
+        )
+        with self.assertRaisesRegex(ValueError, "invalid product URL"):
+            get_offer("Hades", session)
+        self.assertEqual(session.get.call_count, 1)
+
+    def test_offer_checks_the_exact_best_match_and_available_stock(self) -> None:
+        session = Mock()
+        session.get.side_effect = [
+            Mock(
+                status_code=200,
+                text=result("Hades Deluxe Edition (Steam)", "/deluxe-steam/", "2€")
+                + result("Hades (Steam)", "/hades-steam/", "3€"),
+            ),
+            Mock(
+                status_code=200,
+                text='<meta content="https://schema.org/InStock" '
+                'itemprop="availability">',
+            ),
+        ]
+        offer = get_offer("Hades", session)
+        self.assertEqual((offer.price, offer.availability), ("3€", "In stock"))
+        self.assertEqual(
+            session.get.call_args.args[0], "https://www.instant-gaming.com/hades-steam/"
+        )
+
     def test_requests_only_steam_results(self) -> None:
         response = Mock(
             status_code=200,
@@ -61,7 +131,7 @@ class InstantGamingMatchingTests(unittest.TestCase):
         self.assertEqual(price, "19.30€")
         self.assertEqual(
             inspections,
-            [SearchHtmlInspection("19.30€", 1, 1, 1, 1)],
+            [SearchHtmlInspection("19.30€", 1, 1, 1, 1, "/hades-pc-steam/")],
         )
 
     def test_http_failure_is_not_reported_as_missing_offer(self) -> None:
