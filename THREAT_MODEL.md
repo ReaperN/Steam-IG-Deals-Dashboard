@@ -17,23 +17,36 @@ API key.
 - Python dependencies, GitHub Actions, and release downloads come from
   separate distribution sources.
 
+## Assumptions
+
+- The tool is used interactively by one user on Windows and does not handle
+  authentication credentials.
+- External services may return malformed or unexpectedly large responses.
+- A local attacker who can modify the project environment, executable, or
+  imported files is outside the protection provided by this application.
+
 ## Main Risks and Existing Controls
 
 | Risk | Existing control or guidance |
 | --- | --- |
 | Personal wishlist data is exposed | CSV files are ignored by Git; review them before sharing. The services receive the profile identifier or game titles and the connecting IP address. |
 | Profile identifiers appear in network error messages | The CLI reports network errors without printing request URLs or exception details. |
-| External responses are malformed or use an unexpected currency | The application validates the response structures and price formats it uses and reports errors instead of exporting a misleading comparison. |
+| External responses are malformed, oversized, or use an unexpected currency | HTTP responses are streamed with a 10 MiB per-response limit, and only HTTPS redirects to the configured service hosts are followed. The application validates response structures and price formats and reports errors instead of exporting a misleading comparison. |
 | Instant Gaming markup changes hide available offers | A captured result fixture tests the known card structure, and the CLI warns when most searches lack recognizable cards, titles, or parseable prices. Smaller or partial layout changes may still go undetected; review `Not found` results when unexpected. |
 | Exported external text becomes a spreadsheet formula | Text and price fields with formula prefixes are escaped during CSV export. Treat CSV files as untrusted when opening them in other programs. |
 | A failed export damages a previous result | The export is written to a temporary file before replacing the destination. A successful export still replaces an existing file at that path. |
-| Dependencies or CI actions change | Dependabot is configured to propose updates; CI runs syntax, formatting, lint, type, and test checks. Review updates before merging. |
+| Dependencies or CI actions change | Runtime and build dependencies have minimum versions covering the reviewed fixes, CI runs `pip-audit`, GitHub Actions are pinned to commit SHAs, and the CI token is limited to repository contents read access. Review dependency and action updates before merging. |
+| A build-time license download is unexpectedly large | The release packager limits each downloaded license file to 1 MiB. |
 | A download is modified or corrupted | Obtain releases from the project and compare the ZIP with its published SHA-256 checksum. The checksum alone does not establish authenticity if both the ZIP and checksum are replaced. |
 
 ## Remaining Limitations
 
 - CSV files are not encrypted; their protection depends on the local filesystem.
 - The Windows EXE is unsigned. A checksum does not provide a digital signature.
+- Release builds resolve dependencies from minimum-version requirements rather
+  than a complete lock file. CI audits the resolved build environment, and each
+  release includes a CycloneDX SBOM for CPython, Tcl/Tk, and the detected Python
+  packages included in the executable. Download the [latest SBOM](https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/latest/download/SBOM.cdx.json).
 - External services can change or return incorrect but plausible data; prices,
   matches, activation restrictions, and fees should be checked before purchase.
 - Importing an external CSV does not make its contents trustworthy. The export

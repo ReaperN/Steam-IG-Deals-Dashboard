@@ -4,6 +4,7 @@ import argparse
 import ast
 import hashlib
 import importlib.metadata
+import json
 import os
 import sys
 import sysconfig
@@ -11,37 +12,152 @@ import tempfile
 import tkinter
 from pathlib import Path
 from typing import TypeGuard
+from urllib.parse import quote
 from urllib.request import urlopen
 from zipfile import ZIP_DEFLATED, ZipFile
 
 ASSET_NAME = "SteamDealDashboard-Windows.zip"
+SBOM_NAME = "SBOM.cdx.json"
+MAX_RELEASE_DOWNLOAD_BYTES = 1024 * 1024
+RELEASE_DOWNLOAD_CHUNK_BYTES = 64 * 1024
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 
 def _download(url: str) -> bytes:
     with urlopen(url, timeout=30) as response:
-        return response.read()
+        content_length = response.headers.get("Content-Length")
+        if content_length is not None:
+            try:
+                declared_length = int(content_length)
+            except (TypeError, ValueError):
+                declared_length = 0
+            if declared_length > MAX_RELEASE_DOWNLOAD_BYTES:
+                raise ValueError("Downloaded license file exceeds the 1 MiB limit.")
+
+        content = bytearray()
+        while len(content) <= MAX_RELEASE_DOWNLOAD_BYTES:
+            chunk_size = min(
+                RELEASE_DOWNLOAD_CHUNK_BYTES,
+                MAX_RELEASE_DOWNLOAD_BYTES + 1 - len(content),
+            )
+            chunk = response.read(chunk_size)
+            if not chunk:
+                return bytes(content)
+            if len(content) + len(chunk) > MAX_RELEASE_DOWNLOAD_BYTES:
+                raise ValueError("Downloaded license file exceeds the 1 MiB limit.")
+            content.extend(chunk)
+    raise ValueError("Downloaded license file exceeds the 1 MiB limit.")
 
 
 def package_release(executable: Path, output_dir: Path, analysis: Path) -> None:
-    """Create the release ZIP and SHA-256 checksum in an empty output directory."""
+    """Create release assets in an empty output directory."""
     output_dir.mkdir(parents=True, exist_ok=True)
-    if (output_dir / ASSET_NAME).exists() or (output_dir / "SHA256SUMS.txt").exists():
+    if any(
+        (output_dir / name).exists()
+        for name in (ASSET_NAME, SBOM_NAME, "SHA256SUMS.txt")
+    ):
         raise FileExistsError("Release assets already exist in the output directory.")
 
     with tempfile.TemporaryDirectory(dir=output_dir) as staging:
         archive_path = Path(staging) / ASSET_NAME
-        _write_archive(executable, archive_path, analysis)
-        digest = hashlib.sha256()
-        with archive_path.open("rb") as handle:
-            for block in iter(lambda: handle.read(1024 * 1024), b""):
-                digest.update(block)
+        sbom_path = Path(staging) / SBOM_NAME
+        distributions = _bundled_distributions(analysis)
+        sbom = _create_sbom(distributions)
+        sbom_path.write_bytes(sbom)
+        _write_archive(executable, archive_path, distributions, sbom)
+
+        archive_digest = _sha256(archive_path)
+        sbom_digest = hashlib.sha256(sbom).hexdigest()
         checksum_path = Path(staging) / "SHA256SUMS.txt"
         checksum_path.write_text(
-            f"{digest.hexdigest()}  {ASSET_NAME}\n", encoding="ascii"
+            f"{archive_digest}  {ASSET_NAME}\n{sbom_digest}  {SBOM_NAME}\n",
+            encoding="ascii",
         )
         archive_path.rename(output_dir / ASSET_NAME)
+        sbom_path.rename(output_dir / SBOM_NAME)
         checksum_path.rename(output_dir / "SHA256SUMS.txt")
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for block in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def _create_sbom(
+    distributions: list[importlib.metadata.Distribution],
+) -> bytes:
+    """Create a CycloneDX inventory of the app, runtimes, and bundled packages."""
+    project_name = "steam-deal-dashboard"
+    project_version = importlib.metadata.version(project_name)
+    project_purl = _package_url(project_name, project_version)
+    python_version = ".".join(str(part) for part in sys.version_info[:3])
+    tcl_version = tkinter.Tcl().eval("info patchlevel")
+    runtime_components = [
+        _generic_component("CPython", python_version),
+        _generic_component("Tcl", tcl_version),
+        _generic_component("Tk", str(tkinter.TkVersion)),
+    ]
+    components = runtime_components
+    for distribution in sorted(
+        distributions, key=lambda item: item.metadata["Name"].casefold()
+    ):
+        name = distribution.metadata["Name"]
+        if name.lower().replace("_", "-") == project_name:
+            continue
+        version = distribution.version
+        purl = _package_url(name, version)
+        components.append(
+            {
+                "type": "library",
+                "name": name,
+                "version": version,
+                "purl": purl,
+                "bom-ref": purl,
+            }
+        )
+
+    dependencies = [
+        {
+            "ref": project_purl,
+            "dependsOn": [component["bom-ref"] for component in components],
+        }
+    ]
+    document: dict[str, object] = {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.6",
+        "version": 1,
+        "metadata": {
+            "component": {
+                "type": "application",
+                "name": "Steam Deal Dashboard",
+                "version": project_version,
+                "purl": project_purl,
+                "bom-ref": project_purl,
+            }
+        },
+        "components": components,
+        "dependencies": dependencies,
+    }
+    return (json.dumps(document, indent=2, sort_keys=True) + "\n").encode("utf-8")
+
+
+def _package_url(name: str, version: str) -> str:
+    normalized_name = name.lower().replace("_", "-")
+    return f"pkg:pypi/{quote(normalized_name, safe='.-')}@{quote(version, safe='.-')}"
+
+
+def _generic_component(name: str, version: str) -> dict[str, str]:
+    purl = f"pkg:generic/{quote(name.lower(), safe='.-')}@{quote(version, safe='.-')}"
+    return {
+        "type": "framework",
+        "name": name,
+        "version": version,
+        "purl": purl,
+        "bom-ref": purl,
+    }
 
 
 def _is_tuple(value: object) -> TypeGuard[tuple[object, ...]]:
@@ -100,8 +216,12 @@ def _bundled_distributions(analysis: Path) -> list[importlib.metadata.Distributi
     return distributions
 
 
-def _write_archive(executable: Path, archive_path: Path, analysis: Path) -> None:
-    distributions = _bundled_distributions(analysis)
+def _write_archive(
+    executable: Path,
+    archive_path: Path,
+    distributions: list[importlib.metadata.Distribution],
+    sbom: bytes,
+) -> None:
     python_root = Path(sys.base_prefix)
     tcl_version = tkinter.Tcl().eval("info patchlevel")
     tcl_tag = "core-" + tcl_version.replace(".", "-")
@@ -111,6 +231,7 @@ def _write_archive(executable: Path, archive_path: Path, analysis: Path) -> None
 
     with ZipFile(archive_path, "x", compression=ZIP_DEFLATED) as archive:
         archive.write(executable, "SteamDealDashboard.exe")
+        archive.writestr(SBOM_NAME, sbom)
         archive.write(PROJECT_ROOT / "LICENSE", "LICENSE")
         archive.write(
             python_root / "LICENSE.txt", "Third-Party-Licenses/Python/LICENSE.txt"

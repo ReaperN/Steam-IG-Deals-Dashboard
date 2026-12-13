@@ -12,5 +12,14 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 python -m pyright
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+$pythonMinor = python -c "import sys; print(sys.version_info.minor)"
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+if ([int]$pythonMinor -ge 11) {
+    python -m pip_audit
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+} else {
+    Write-Host "Skipping pip-audit; CI runs it under Python 3.13."
+}
+
 python -m pytest
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

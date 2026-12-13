@@ -2,10 +2,11 @@
 
 import hashlib
 import importlib.metadata
+import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 from zipfile import ZipFile
 
 from scripts import package_release
@@ -22,6 +23,27 @@ class ReleasePackagingTests(unittest.TestCase):
         toc.extend(extra_fields)
         analysis.write_text(repr(tuple(toc)), encoding="utf-8")
         return analysis
+
+    def test_download_rejects_responses_larger_than_one_mib(self) -> None:
+        response = MagicMock()
+        response.headers = {}
+        response.__enter__.return_value = response
+        response.read.side_effect = [
+            b"x" * package_release.RELEASE_DOWNLOAD_CHUNK_BYTES
+        ] * (
+            package_release.MAX_RELEASE_DOWNLOAD_BYTES
+            // package_release.RELEASE_DOWNLOAD_CHUNK_BYTES
+        ) + [b"x"]
+
+        with (
+            patch.object(package_release, "urlopen", return_value=response),
+            self.assertRaisesRegex(ValueError, "1 MiB limit"),
+        ):
+            package_release._download(  # pyright: ignore[reportPrivateUsage]
+                "https://example.test/license"
+            )
+
+        response.__exit__.assert_called_once()
 
     def test_packages_licenses_and_matching_checksum(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -83,15 +105,44 @@ class ReleasePackagingTests(unittest.TestCase):
                 package_release.package_release(executable, output, analysis)
 
             asset = output / package_release.ASSET_NAME
+            sbom_path = output / package_release.SBOM_NAME
+            sbom = json.loads(sbom_path.read_text(encoding="utf-8"))
             checksum = (output / "SHA256SUMS.txt").read_text(encoding="ascii")
             self.assertEqual(
                 checksum,
-                f"{hashlib.sha256(asset.read_bytes()).hexdigest()}  {asset.name}\n",
+                f"{hashlib.sha256(asset.read_bytes()).hexdigest()}  {asset.name}\n"
+                f"{hashlib.sha256(sbom_path.read_bytes()).hexdigest()}  "
+                f"{sbom_path.name}\n",
             )
+            self.assertEqual(sbom["bomFormat"], "CycloneDX")
+            self.assertEqual(
+                sbom["metadata"]["component"]["name"], "Steam Deal Dashboard"
+            )
+            self.assertEqual(
+                {item["name"]: item["version"] for item in sbom["components"]},
+                {
+                    "CPython": ".".join(
+                        str(part) for part in package_release.sys.version_info[:3]
+                    ),
+                    "Tcl": "8.6.15",
+                    "Tk": str(package_release.tkinter.TkVersion),
+                    "example": "1.0",
+                },
+            )
+            component_refs = {item["bom-ref"] for item in sbom["components"]}
+            self.assertEqual(len(sbom["dependencies"]), 1)
+            self.assertEqual(
+                sbom["dependencies"][0]["ref"],
+                sbom["metadata"]["component"]["bom-ref"],
+            )
+            self.assertEqual(set(sbom["dependencies"][0]["dependsOn"]), component_refs)
             with ZipFile(asset) as archive:
                 self.assertEqual(archive.testzip(), None)
                 self.assertEqual(archive.read("SteamDealDashboard.exe"), b"executable")
                 self.assertEqual(archive.read("LICENSE"), b"project license")
+                self.assertEqual(
+                    archive.read(package_release.SBOM_NAME), sbom_path.read_bytes()
+                )
                 self.assertEqual(
                     archive.read(
                         "Third-Party-Licenses/example-1.0/"
@@ -125,6 +176,17 @@ class ReleasePackagingTests(unittest.TestCase):
                     output / "app.exe", output, output / "analysis"
                 )
             self.assertEqual(asset.read_bytes(), b"existing")
+
+    def test_refuses_to_replace_existing_sbom(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            sbom_path = output / package_release.SBOM_NAME
+            sbom_path.write_text("existing", encoding="utf-8")
+            with self.assertRaises(FileExistsError):
+                package_release.package_release(
+                    output / "app.exe", output, output / "analysis"
+                )
+            self.assertEqual(sbom_path.read_text(encoding="utf-8"), "existing")
 
     def test_missing_license_fails_without_final_assets(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

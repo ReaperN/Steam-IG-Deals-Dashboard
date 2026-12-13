@@ -1,5 +1,6 @@
 """Tests for Steam Wishlist Calculator API responses."""
 
+import json
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -15,8 +16,12 @@ def make_response(
 ) -> MagicMock:
     response = MagicMock()
     response.status_code = status_code
+    if payload is not None:
+        text = json.dumps(payload, ensure_ascii=False)
     response.text = text
-    response.json.return_value = payload
+    response.encoding = "utf-8"
+    response.headers = {"Content-Length": str(len(text.encode("utf-8")))}
+    response.iter_content.return_value = [text.encode("utf-8")]
     if status_code >= 400:
         response.raise_for_status.side_effect = requests.HTTPError(text)
     return response
@@ -78,6 +83,7 @@ class WishlistApiTests(unittest.TestCase):
             self.session.get.call_args_list[0].kwargs["params"],
             {"vanityUrl": "example"},
         )
+        self.assertTrue(self.session.get.call_args_list[0].kwargs["stream"])
         self.assertEqual(
             self.session.get.call_args_list[1].kwargs["params"],
             {"steamId": "76561198012345678", "countryCode": "DE"},

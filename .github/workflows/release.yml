@@ -16,12 +16,12 @@ jobs:
       matrix:
         python-version: ["3.10", "3.13"]
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: ${{ matrix.python-version }}
       - name: Install dependencies
-        run: python -m pip install -e ".[dev]"
+        run: python -m pip install -e ".[dev,build]"
       - name: Run quality checks
         run: .\scripts\check.ps1
 
@@ -29,8 +29,8 @@ jobs:
     needs: checks
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.13"
       - name: Validate release tag
@@ -45,16 +45,20 @@ jobs:
         run: |
           python -m venv "$env:RUNNER_TEMP\release-venv"
           "$env:RUNNER_TEMP\release-venv\Scripts" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-          & "$env:RUNNER_TEMP\release-venv\Scripts\python.exe" -m pip install ".[build]"
+          & "$env:RUNNER_TEMP\release-venv\Scripts\python.exe" -m pip install ".[build,dev]"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "$env:RUNNER_TEMP\release-venv\Scripts\python.exe" -m pip_audit
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Build and verify executable
         run: .\build.ps1 -AnalysisOutput "$env:RUNNER_TEMP\release-assets\Analysis-00.toc"
       - name: Package release and licenses
         run: python scripts\package_release.py dist\SteamDealDashboard.exe "$env:RUNNER_TEMP\release-assets" "$env:RUNNER_TEMP\release-assets\Analysis-00.toc"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: release-assets
           path: |
             ${{ runner.temp }}\release-assets\SteamDealDashboard-Windows.zip
+            ${{ runner.temp }}\release-assets\SBOM.cdx.json
             ${{ runner.temp }}\release-assets\SHA256SUMS.txt
             ${{ runner.temp }}\release-assets\RELEASE_NOTES.md
           if-no-files-found: error
@@ -65,7 +69,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: release-assets
           path: release-assets
@@ -76,6 +80,7 @@ jobs:
         run: |
           gh release create "$env:GITHUB_REF_NAME" `
             "release-assets\SteamDealDashboard-Windows.zip" `
+            "release-assets\SBOM.cdx.json" `
             "release-assets\SHA256SUMS.txt" `
             --verify-tag --title "$env:GITHUB_REF_NAME" `
             --notes-file "release-assets\RELEASE_NOTES.md"
