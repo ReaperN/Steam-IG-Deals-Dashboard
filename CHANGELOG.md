@@ -3,6 +3,19 @@
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+## [0.6.2] - 2026-12-13
+
+### Added in 0.6.2
+
+- Add opt-in Tkinter dashboard integration tests and a manual Windows workflow.
+
+### Fixed in 0.6.2
+
+- Display supported CSV boolean variants consistently with dashboard filters
+  and metrics.
+
 ## [0.6.1] - 2026-12-13
 
 ### Added in 0.6.1
@@ -113,6 +126,8 @@ and uses [Semantic Versioning](https://semver.org/).
 
 - Initial Windows release with a standalone EXE and license notices.
 
+[Unreleased]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/compare/v0.6.2...HEAD
+[0.6.2]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/tag/v0.6.2
 [0.6.1]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/tag/v0.6.1
 [0.6.0]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/tag/v0.6.0
 [0.5.0]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/tag/v0.5.0

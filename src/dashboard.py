@@ -108,7 +108,7 @@ def comparison_display(
 
 
 def _is_ig_better(value: str) -> bool:
-    """Normalize supported CSV boolean spellings for metrics and filters."""
+    """Normalize supported CSV boolean spellings."""
     return value.strip().casefold() in {"true", "1", "yes", "ja"}
 
 
@@ -521,7 +521,7 @@ class PriceDashboard(tk.Tk):
         self.tree.delete(*self.tree.get_children())
         for index, row in enumerate(visible_rows):
             ig_price = row.get("Instant Gaming Price", "")
-            cheaper = row.get("IG better", "").casefold() == "true"
+            cheaper = _is_ig_better(row.get("IG better", ""))
             comparison, tag = comparison_display(
                 ig_price if _ig_available(row) else "",
                 row.get("Steam Price", ""),

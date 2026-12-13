@@ -22,8 +22,8 @@ The workflow is:
 
 - Load Steam wishlists by vanity name or Steam ID64
 - Retrieve current and original Steam prices
-- Search Instant Gaming with the `type[]=Steam` filter
-- Match titles and exclude other platforms such as GOG, Xbox, or PlayStation
+- Search Instant Gaming with the `type[]=Steam` filter and locally check for
+  Steam markers in matching results
 - Export comparisons and savings to CSV
 - View summary metrics and search, filter, or sort results in a Tkinter dashboard
 - Choose the Steam country and Instant Gaming currency
@@ -36,8 +36,8 @@ The workflow is:
 - An internet connection for wishlist and price requests
 
 The Windows EXE does not require Python to be installed, but still needs an
-internet connection. The runtime dependency for source installations is
-`requests`; no Steam API key is required.
+internet connection. Source installations use `requests` and `urllib3`; no
+Steam API key is required.
 
 ## Installation and Usage
 
@@ -130,10 +130,11 @@ The wishlist is loaded from the JSON endpoint of
 with `countryCode` selecting the Steam price region. Thanks to
 [The-HopelessGamer](https://github.com/The-HopelessGamer/steamwishlistcalculator)
 for Steam Wishlist Calculator, the service this project relies on. The
-Instant Gaming search uses the selected currency and the Steam filter; the
-program also checks platform and title locally. Exact titles are preferred,
-while known edition suffixes and digit variants are allowed. A GOG offer is
-not treated as a Steam key price, even if the same game exists on Steam.
+Instant Gaming search uses the selected currency and the Steam filter. The
+program also checks for an explicit Steam marker and a matching title locally.
+Exact titles are preferred, while known edition suffixes and digit variants
+are allowed. These checks are safeguards; results depend on the search
+service's filter and page markup.
 For each matching price, the product page is also checked for availability.
 This adds a request per matching game and may make a scan take longer.
 
@@ -257,13 +258,27 @@ python -m pip_audit
 python -m pytest --cov=src --cov=scripts --cov-report=term-missing --cov-fail-under=75
 ```
 
-The tests use mocks and do not require a Steam profile or access to
+The regular tests use mocks and do not require a Steam profile or access to
 SteamWishlistCalculator.com or Instant Gaming. CI checks Python 3.10 and 3.13
 and audits the installed runtime, development, and build dependencies for
 known vulnerabilities. The full test run includes a coverage report and a 75%
 minimum. Run `python -m pytest tests\test_dashboard.py` to run a single test file
 without the coverage requirement. On Python 3.10, skip `pip_audit`; CI runs the
 audit with Python 3.13.
+
+The opt-in dashboard integration tests use real Tkinter widgets and temporary,
+synthetic CSV data. They are skipped in the regular test run. Run them locally
+with:
+
+```powershell
+$env:DASHBOARD_GUI_TESTS = "1"
+python -m pytest tests\test_dashboard_gui.py
+Remove-Item Env:\DASHBOARD_GUI_TESTS
+```
+
+After the workflow is present on the default branch, **Dashboard GUI tests**
+can be started manually in GitHub Actions. It is separate from the regular CI
+and release workflows.
 
 ### Debugging in VS Code
 
@@ -283,9 +298,10 @@ set. The dashboard opens the default CSV, which must already exist.
 | `main.py` | Wishlist scan and dashboard entry point |
 | `show_csv.py` | Open an existing CSV in the dashboard |
 | `src/` | Wishlist, price matching, CSV export, and dashboard modules |
-| `tests/` | Automated tests using mocked responses |
+| `tests/` | Automated tests, including opt-in Tkinter widget tests |
 | `build.ps1` | Build and check the Windows EXE |
 | `.github/workflows/ci.yml` | GitHub Actions quality checks |
+| `.github/workflows/dashboard-gui.yml` | Manually started dashboard widget tests |
 | `.github/workflows/release.yml` | Tagged Windows release automation |
 | `.github/dependabot.yml` | Weekly Python dependency and GitHub Actions updates |
 | `.vscode/` | VS Code environment and debugger configuration |
