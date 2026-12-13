@@ -18,8 +18,7 @@ dependencies = [
 [project.optional-dependencies]
 build = ["pyinstaller>=6.0.0"]
 dev = [
-    "filelock>=4.3.0",
-    "pip-audit>=2.9.0",
+    "pip-audit>=2.9.0; python_version >= '3.11'",
     "pyright>=1.1.390",
     "pytest>=8.0",
     "ruff>=0.9",
