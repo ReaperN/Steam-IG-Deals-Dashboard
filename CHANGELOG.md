@@ -5,6 +5,16 @@ and uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.6.3] - 2026-12-13
+
+### Security in 0.6.3
+
+- Add GitHub build provenance attestations for the Windows ZIP, SBOM, and
+  SHA-256 checksum file.
+- Add optional VirusTotal scans of the Windows executable, ZIP, and SBOM.
+- Document how to verify release checksums and attestations and explain their
+  limitations.
+
 ## [0.6.2] - 2026-12-13
 
 ### Added in 0.6.2
@@ -126,7 +136,8 @@ and uses [Semantic Versioning](https://semver.org/).
 
 - Initial Windows release with a standalone EXE and license notices.
 
-[Unreleased]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/compare/v0.6.2...HEAD
+[Unreleased]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/compare/v0.6.3...HEAD
+[0.6.3]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/tag/v0.6.3
 [0.6.2]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/tag/v0.6.2
 [0.6.1]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/tag/v0.6.1
 [0.6.0]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/tag/v0.6.0

@@ -38,6 +38,8 @@ API key.
 | Dependencies or CI actions change | Runtime and build dependencies have minimum versions covering the reviewed fixes, CI runs `pip-audit`, GitHub Actions are pinned to commit SHAs, and the CI token is limited to repository contents read access. Review dependency and action updates before merging. |
 | A build-time license download is unexpectedly large or redirected to an untrusted host | The release packager allows only fixed HTTPS license hosts, rejects redirects, and limits each downloaded license file to 1 MiB. |
 | A download is modified or corrupted | Obtain releases from the project and compare the ZIP with its published SHA-256 checksum. The checksum alone does not establish authenticity if both the ZIP and checksum are replaced. |
+| A release asset is falsely attributed to the project build | GitHub Actions creates artifact attestations for the ZIP, SBOM, and checksum file. Verify the downloaded ZIP with `gh attestation verify` when GitHub CLI is available. |
+| A release contains a recognized or newly uploaded malicious file | When a repository-maintainer secret is configured, releases are submitted to VirusTotal and report links are retained in the workflow summary. VirusTotal is an advisory scan and cannot replace provenance or local analysis. |
 
 ## Remaining Limitations
 

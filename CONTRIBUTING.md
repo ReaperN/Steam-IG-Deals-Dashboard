@@ -57,7 +57,7 @@ For vulnerabilities, follow the private reporting guidance in
 Move the relevant unreleased changes in [CHANGELOG.md](CHANGELOG.md) into a
 dated `## [VERSION] - YYYY-MM-DD` entry, add its release link, and update the
 version in `pyproject.toml` before tagging.
-Pushing a stable tag such as `v0.6.2` runs the Windows CI checks, builds the
+Pushing a stable tag such as `v0.6.3` runs the Windows CI checks, builds the
 EXE, packages license notices, and publishes a release with the [Windows ZIP](https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/latest/download/SteamDealDashboard-Windows.zip),
 [CycloneDX SBOM](https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/latest/download/SBOM.cdx.json),
 and [SHA-256 checksums](https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/latest/download/SHA256SUMS.txt).
@@ -66,4 +66,9 @@ analysis, including bundled components of build tools; unknown installed files
 stop packaging rather than being silently omitted.
 The tag must match the project version. The release notes come from the matching
 changelog entry; a missing, duplicate, or empty entry stops the release. The EXE
-remains unsigned.
+remains unsigned. The release workflow attests the packaged ZIP, SBOM, and
+SHA-256 checksum file. If maintainers set a repository secret named `VT_API_KEY`,
+the workflow also scans the EXE, ZIP, and SBOM with VirusTotal, reusing an
+existing report when available, and exposes report links in the workflow
+summary. Requests are limited to four per minute for the free public API.
+VirusTotal scanning is skipped when the secret is absent.
