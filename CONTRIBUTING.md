@@ -30,11 +30,16 @@ python -m pip_audit
 python -m pytest --cov=src --cov=scripts --cov-report=term-missing --cov-fail-under=75
 ```
 
-Tests use mocks and do not require a Steam profile or network access. CI runs
-on Windows with Python 3.10 and 3.13; the dependency audit runs on Python 3.13.
+The regular tests use mocks and do not require a Steam profile or network
+access. CI runs on Windows with Python 3.10 and 3.13; the dependency audit runs
+on Python 3.13.
 Skip `pip_audit` when running these commands with Python 3.10.
 The full test run reports coverage and requires at least 75%. To run a single
 test file without that requirement, use `python -m pytest tests\test_dashboard.py`.
+The opt-in tests using real Tkinter widgets are documented in the
+[README](README.md#development-and-quality-checks). They are excluded from
+regular CI; a separate workflow can be started manually from the Actions tab
+after it is available on the default branch.
 
 ## Changes and Pull Requests
 
@@ -52,7 +57,7 @@ For vulnerabilities, follow the private reporting guidance in
 Move the relevant unreleased changes in [CHANGELOG.md](CHANGELOG.md) into a
 dated `## [VERSION] - YYYY-MM-DD` entry, add its release link, and update the
 version in `pyproject.toml` before tagging.
-Pushing a stable tag such as `v0.3.0` runs the Windows CI checks, builds the
+Pushing a stable tag such as `v0.6.2` runs the Windows CI checks, builds the
 EXE, packages license notices, and publishes a release with the [Windows ZIP](https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/latest/download/SteamDealDashboard-Windows.zip),
 [CycloneDX SBOM](https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/latest/download/SBOM.cdx.json),
 and [SHA-256 checksums](https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/latest/download/SHA256SUMS.txt).

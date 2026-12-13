@@ -239,6 +239,8 @@ class DashboardTests(unittest.TestCase):
                 "Game Name": name,
                 "IG better": value,
                 "Instant Gaming Availability": "In stock",
+                "Steam Price": "10€",
+                "Instant Gaming Price": "5€",
             }
             for name, value in (
                 ("True", " TRUE "),
@@ -267,6 +269,10 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(
             [call.kwargs["values"][0] for call in window.tree.insert.call_args_list],
             ["True", "Yes", "One", "Ja"],
+        )
+        self.assertEqual(
+            [call.kwargs["values"][6] for call in window.tree.insert.call_args_list],
+            ["Yes"] * 4,
         )
 
     def test_free_price_is_recognized_as_zero(self) -> None:
