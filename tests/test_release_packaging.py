@@ -13,6 +13,30 @@ from scripts import package_release
 
 
 class ReleasePackagingTests(unittest.TestCase):
+    def test_release_workflow_attests_and_optionally_scans_assets(self) -> None:
+        workflow = (
+            Path(__file__).resolve().parents[1]
+            / ".github"
+            / "workflows"
+            / "release.yml"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn(
+            "actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6", workflow
+        )
+        self.assertIn("subject-path:", workflow)
+        self.assertIn("SHA256SUMS.txt", workflow)
+        self.assertIn(
+            "crazy-max/ghaction-virustotal@f1336121fcf007c1be06694d681d6ed959ed2ac4",
+            workflow,
+        )
+        self.assertIn("VT_API_KEY: ${{ secrets.VT_API_KEY }}", workflow)
+        self.assertIn("if: ${{ env.VT_API_KEY != '' }}", workflow)
+        self.assertNotIn("if: ${{ secrets.", workflow)
+        self.assertIn("reuse_existing_report: true", workflow)
+        self.assertIn("dist\\SteamDealDashboard.exe", workflow)
+        self.assertIn("request_rate: 4", workflow)
+
     @staticmethod
     def write_analysis(
         root: Path, source: Path, extra_fields: tuple[object, ...] = ()

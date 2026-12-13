@@ -44,15 +44,49 @@ Steam API key is required.
 ### Windows release
 
 Download the [latest Windows ZIP](https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/latest/download/SteamDealDashboard-Windows.zip),
-extract it, and run `SteamDealDashboard.exe`. Enter a Steam profile URL or
-identifier when prompted. The ZIP also contains the project license and
-third-party license notices and a CycloneDX SBOM listing the bundled CPython,
-Tcl/Tk, and Python packages with their versions. The SBOM is also available as
-a separate [release asset](https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/latest/download/SBOM.cdx.json).
+verify it as described below, then extract it and run `SteamDealDashboard.exe`.
+Enter a Steam profile URL or identifier when prompted. The ZIP also contains
+the project license and third-party license notices and a CycloneDX SBOM
+listing the bundled CPython, Tcl/Tk, and Python packages with their versions.
+The SBOM is also available as a separate
+[release asset](https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/latest/download/SBOM.cdx.json).
 
 The [latest release](https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/latest)
 also includes SHA-256 checksums for the ZIP and SBOM. The EXE is unsigned, so
 Windows may display a warning.
+
+To check the ZIP in PowerShell, download
+[SHA256SUMS.txt](https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/latest/download/SHA256SUMS.txt)
+from the same release, place it next to the ZIP, and compare the ZIP's hash
+with its entry:
+
+```powershell
+Get-Content .\SHA256SUMS.txt
+Get-FileHash .\SteamDealDashboard-Windows.zip -Algorithm SHA256
+```
+
+If you also download the separate SBOM, check it with
+`Get-FileHash .\SBOM.cdx.json -Algorithm SHA256` and compare its entry. Do not
+run the executable if the ZIP's hash differs. A checksum downloaded alongside
+the ZIP alone cannot prove authenticity if both files were replaced.
+
+The updated release workflow creates GitHub attestations for the ZIP, SBOM,
+and checksum file; older releases may not have them. With GitHub CLI installed
+and authenticated, verify the ZIP's attestation:
+
+```powershell
+gh attestation verify ".\SteamDealDashboard-Windows.zip" `
+  --repo ReaperN/Steam-IG-Deals-Dashboard
+```
+
+Attestations identify the workflow and source commit that produced a release;
+they do not replace the Windows signature or prove that the program is
+malware-free. Releases built by the updated workflow with a configured
+`VT_API_KEY` also submit the EXE, ZIP, and SBOM to VirusTotal, or reuse an
+existing report for the same file hash. Report links appear in the GitHub
+Actions workflow summary.
+VirusTotal is advisory only: detections can change, false positives are possible,
+and clean reports do not establish safety.
 
 ### Run from source on Windows
 
