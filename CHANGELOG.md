@@ -3,7 +3,19 @@
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and uses [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.6.1] - 2026-12-13
+
+### Added in 0.6.1
+
+- Allow a running wishlist scan to be cancelled with `Ctrl+C`; an interruption
+  before export preserves the existing CSV.
+- Add coverage reporting and a 75% minimum to full CI test runs, without
+  enforcing the threshold for individual tests.
+
+### Security in 0.6.1
+
+- Restrict release-time license downloads to fixed HTTPS hosts and reject
+  redirects.
 
 ## [0.6.0] - 2026-12-13
 
@@ -101,8 +113,9 @@ and uses [Semantic Versioning](https://semver.org/).
 
 - Initial Windows release with a standalone EXE and license notices.
 
-[0.5.0]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/tag/v0.5.0
+[0.6.1]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/tag/v0.6.1
 [0.6.0]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/tag/v0.6.0
+[0.5.0]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/tag/v0.5.0
 [0.4.0]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/tag/v0.4.0
 [0.3.1]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/tag/v0.3.1
 [0.3.0]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/tag/v0.3.0

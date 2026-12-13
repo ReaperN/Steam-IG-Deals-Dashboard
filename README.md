@@ -153,7 +153,10 @@ uses the selected Steam region; different purchase regions, activation
 restrictions, and additional Instant Gaming fees are not considered.
 External HTTP response bodies are streamed and limited to 10 MiB each; an
 oversized response aborts the run instead of being parsed.
-Build-time license downloads are limited to 1 MiB each.
+Press `Ctrl+C` during a scan to cancel it. An interruption before the export
+preserves the configured CSV; if the export has already completed, it may have
+been replaced. Build-time license downloads are limited to 1 MiB each
+and permit only the configured HTTPS Python, Tcl, and Tcl/Tk license hosts.
 Network errors are reported without printing request URLs, which may contain
 the Steam profile identifier.
 If most searches lack recognizable product cards, titles, or parseable prices,
@@ -251,13 +254,16 @@ python -m ruff format --check main.py show_csv.py src scripts tests
 python -m ruff check main.py show_csv.py src scripts tests
 python -m pyright
 python -m pip_audit
-python -m pytest
+python -m pytest --cov=src --cov=scripts --cov-report=term-missing --cov-fail-under=75
 ```
 
 The tests use mocks and do not require a Steam profile or access to
 SteamWishlistCalculator.com or Instant Gaming. CI checks Python 3.10 and 3.13
 and audits the installed runtime, development, and build dependencies for
-known vulnerabilities.
+known vulnerabilities. The full test run includes a coverage report and a 75%
+minimum. Run `python -m pytest tests\test_dashboard.py` to run a single test file
+without the coverage requirement. On Python 3.10, skip `pip_audit`; CI runs the
+audit with Python 3.13.
 
 ### Debugging in VS Code
 

@@ -13,6 +13,50 @@ from csv_export import FIELDNAMES, write_prices_to_csv
 
 
 class DashboardTests(unittest.TestCase):
+    def test_normalize_handles_missing_blank_and_regular_values(self) -> None:
+        self.assertEqual(dashboard.normalize(None), "—")
+        self.assertEqual(dashboard.normalize("  "), "—")
+        self.assertEqual(dashboard.normalize("  Hades  "), "Hades")
+
+    def test_read_csv_supports_utf8_cp1252_and_latin1(self) -> None:
+        header = ",".join(dashboard.FIELDNAMES)
+        for encoding, game in (
+            ("utf-8-sig", "Über"),
+            ("cp1252", "Été"),
+        ):
+            with self.subTest(encoding=encoding):
+                with tempfile.TemporaryDirectory() as directory:
+                    path = Path(directory) / "prices.csv"
+                    line = ",".join(
+                        game if index == 0 else ""
+                        for index in range(len(dashboard.FIELDNAMES))
+                    )
+                    path.write_text(f"{header}\n{line}\n", encoding=encoding)
+                    rows = dashboard.read_csv(path)
+                self.assertEqual(rows[0]["Game Name"], game)
+
+    def test_read_csv_accepts_extra_columns(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "prices.csv"
+            path.write_text(
+                ",".join((*dashboard.FIELDNAMES, "Extra"))
+                + "\n"
+                + ",".join(["Example"] + [""] * len(dashboard.FIELDNAMES))
+                + "\n",
+                encoding="utf-8",
+            )
+            rows = dashboard.read_csv(path)
+        self.assertEqual(rows[0]["Game Name"], "Example")
+
+    def test_read_csv_uses_latin1_after_utf8_and_cp1252_fail(self) -> None:
+        header = ",".join(dashboard.FIELDNAMES).encode("ascii")
+        row = b"\x81" + b"," * (len(dashboard.FIELDNAMES) - 1)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "prices.csv"
+            path.write_bytes(header + b"\n" + row + b"\n")
+            rows = dashboard.read_csv(path)
+        self.assertEqual(rows[0]["Game Name"], "\x81")
+
     def test_default_window_width_fits_columns_without_exceeding_screen(self) -> None:
         for screen_width, expected in (
             (1920, dashboard.DEFAULT_WINDOW_WIDTH),
@@ -385,6 +429,168 @@ class DashboardTests(unittest.TestCase):
                 if selected == "All games":
                     sold_out = window.tree.insert.call_args_list[-1].kwargs["values"]
                     self.assertEqual(sold_out[4:7], ("1€", "Out of stock", "—"))
+
+    def test_horizontal_scrollbar_uses_column_width_threshold(self) -> None:
+        self.assertFalse(dashboard.horizontal_scrollbar_needed([100, 100], 201))
+        self.assertTrue(dashboard.horizontal_scrollbar_needed([100, 100], 199))
+        self.assertFalse(dashboard.horizontal_scrollbar_needed([100, 100], 1))
+
+    def test_sort_toggle_changes_column_and_direction(self) -> None:
+        window = Mock(spec=dashboard.PriceDashboard)
+        window.sort_column = None
+        window.sort_reverse = False
+
+        dashboard.PriceDashboard._sort_by(window, "Steam Price")  # pyright: ignore[reportPrivateUsage]
+        window._render_table.assert_called_once_with()
+        self.assertEqual(window.sort_column, "Steam Price")
+        self.assertFalse(window.sort_reverse)
+
+        window.reset_mock()
+        dashboard.PriceDashboard._sort_by(window, "Steam Price")  # pyright: ignore[reportPrivateUsage]
+        window._render_table.assert_called_once_with()
+        self.assertTrue(window.sort_reverse)
+
+        window.reset_mock()
+        dashboard.PriceDashboard._sort_by(window, "Game Name")  # pyright: ignore[reportPrivateUsage]
+        window._render_table.assert_called_once_with()
+        self.assertEqual(window.sort_column, "Game Name")
+        self.assertFalse(window.sort_reverse)
+
+    def test_filter_and_render_callbacks_forward_to_table(self) -> None:
+        window = Mock(spec=dashboard.PriceDashboard)
+        dashboard.PriceDashboard._on_filter_change(window)  # pyright: ignore[reportPrivateUsage]
+        window._render_table.assert_called_once_with()
+
+    def test_load_csv_reports_missing_file_and_keeps_previous_state(self) -> None:
+        window = Mock(spec=dashboard.PriceDashboard)
+        window.rows = [{"Game Name": "Existing"}]
+        window.status_label = Mock()
+        missing = Path("missing.csv")
+
+        with patch.object(dashboard.messagebox, "showerror") as showerror:
+            dashboard.PriceDashboard._load_csv(window, missing)  # pyright: ignore[reportPrivateUsage]
+
+        showerror.assert_called_once()
+        window.status_label.configure.assert_called_once()
+        window._render.assert_not_called()
+        self.assertEqual(window.rows, [{"Game Name": "Existing"}])
+
+    def test_load_csv_loads_rows_and_updates_status(self) -> None:
+        window = Mock(spec=dashboard.PriceDashboard)
+        window.status_label = Mock()
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "prices.csv"
+            write_prices_to_csv([("Example", "20€", "15€", "", "In stock")], path)
+            dashboard.PriceDashboard._load_csv(window, path)  # pyright: ignore[reportPrivateUsage]
+
+        self.assertEqual(window.csv_path, path)
+        self.assertEqual(len(window.rows), 1)
+        window._render.assert_called_once_with()
+        window.status_label.configure.assert_called_once()
+
+    def test_horizontal_scrollbar_scheduling_and_updates(self) -> None:
+        window = Mock(spec=dashboard.PriceDashboard)
+        window.horizontal_update_id = None
+        window.after_idle.return_value = "update-id"
+
+        dashboard.PriceDashboard._schedule_horizontal_scrollbar_update(window)  # pyright: ignore[reportPrivateUsage]
+        window.after_idle.assert_called_once_with(window._update_horizontal_scrollbar)
+        self.assertEqual(window.horizontal_update_id, "update-id")
+
+        window.reset_mock()
+        window.horizontal_update_id = None
+        window.horizontal_scrollbar_visible = False
+        window.columns = dashboard.PriceDashboard.columns
+        window.tree = Mock()
+        window.tree.winfo_width.return_value = 250
+
+        def column_width(_column: str, name: str) -> int:
+            return 200 if name == "width" else 0
+
+        window.tree.column.side_effect = column_width
+        window.horizontal_scrollbar = Mock()
+
+        dashboard.PriceDashboard._update_horizontal_scrollbar(window)  # pyright: ignore[reportPrivateUsage]
+
+        window.horizontal_scrollbar.grid.assert_called_once_with(
+            row=1, column=0, sticky="ew"
+        )
+        self.assertTrue(window.horizontal_scrollbar_visible)
+
+    def test_horizontal_scrollbar_does_nothing_before_layout_is_ready(self) -> None:
+        window = Mock(spec=dashboard.PriceDashboard)
+        window.horizontal_update_id = "pending"
+        window.tree = Mock()
+        window.tree.winfo_width.return_value = 0
+
+        dashboard.PriceDashboard._update_horizontal_scrollbar(window)  # pyright: ignore[reportPrivateUsage]
+
+        self.assertIsNone(window.horizontal_update_id)
+
+    def test_choose_csv_loads_selected_path(self) -> None:
+        window = Mock(spec=dashboard.PriceDashboard)
+        window.csv_path = Path("existing.csv")
+        with patch.object(
+            dashboard.filedialog,
+            "askopenfilename",
+            return_value=r"C:\prices.csv",
+        ):
+            dashboard.PriceDashboard._choose_csv(window)  # pyright: ignore[reportPrivateUsage]
+
+        window._load_csv.assert_called_once_with(Path(r"C:\prices.csv"))
+
+    def test_choose_csv_ignores_cancelled_dialog(self) -> None:
+        window = Mock(spec=dashboard.PriceDashboard)
+        window.csv_path = Path("existing.csv")
+        with patch.object(dashboard.filedialog, "askopenfilename", return_value=""):
+            dashboard.PriceDashboard._choose_csv(window)  # pyright: ignore[reportPrivateUsage]
+
+        window._load_csv.assert_not_called()
+
+    def test_console_detach_helpers_respect_platform_and_console_state(self) -> None:
+        with (
+            patch.object(dashboard.sys, "platform", "linux"),
+            patch.object(dashboard.sys, "frozen", True, create=True),
+        ):
+            self.assertFalse(dashboard._should_detach_console())  # pyright: ignore[reportPrivateUsage]
+
+        with (
+            patch.object(dashboard.sys, "platform", "win32"),
+            patch.object(dashboard.sys, "frozen", False, create=True),
+        ):
+            self.assertFalse(dashboard._should_detach_console())  # pyright: ignore[reportPrivateUsage]
+
+        with (
+            patch.object(dashboard, "_should_detach_console", return_value=False),
+            patch.object(dashboard.ctypes, "WinDLL") as load_library,
+        ):
+            dashboard._detach_console()  # pyright: ignore[reportPrivateUsage]
+        load_library.assert_not_called()
+
+    def test_detach_console_ignores_windows_process_without_console(self) -> None:
+        kernel32 = Mock()
+        kernel32.GetConsoleWindow.return_value = 0
+        with (
+            patch.object(dashboard, "_should_detach_console", return_value=True),
+            patch.object(dashboard.ctypes, "WinDLL", return_value=kernel32),
+        ):
+            dashboard._detach_console()  # pyright: ignore[reportPrivateUsage]
+        kernel32.FreeConsole.assert_not_called()
+
+    def test_main_uses_supplied_csv_or_default(self) -> None:
+        with (
+            patch.object(dashboard.sys, "argv", ["dashboard.py"]),
+            patch.object(dashboard, "launch_dashboard") as launch,
+        ):
+            dashboard.main()
+        launch.assert_called_once_with(dashboard.DEFAULT_CSV)
+
+        with (
+            patch.object(dashboard.sys, "argv", ["dashboard.py", "prices.csv"]),
+            patch.object(dashboard, "launch_dashboard") as launch,
+        ):
+            dashboard.main()
+        launch.assert_called_once_with(Path("prices.csv").resolve())
 
     def test_detaches_console_after_frozen_dashboard_is_created(self) -> None:
         kernel32 = Mock()

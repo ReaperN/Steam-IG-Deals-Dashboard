@@ -18,6 +18,56 @@ from pricing import InstantGamingOffer, SearchHtmlInspection
 
 
 class CliTests(unittest.TestCase):
+    def test_cancellation_preserves_existing_csv(self) -> None:
+        rows = [
+            {"Game Name": "Example", "Steam Price": "20€", "Original Steam Price": ""}
+        ]
+        cancellation_states = iter((False, False, False, True))
+        with tempfile.TemporaryDirectory() as directory:
+            output_path = Path(directory) / "prices.csv"
+            output_path.write_text("existing csv\n", encoding="utf-8")
+            with (
+                patch.object(cli, "extract_wishlist_rows", return_value=rows),
+                patch.object(
+                    cli,
+                    "get_offer",
+                    return_value=InstantGamingOffer("15€", "In stock"),
+                ) as get_offer,
+                patch.object(cli.time, "sleep"),
+                self.assertRaises(cli.ScrapeCancelled),
+            ):
+                cli.scrape_prices(
+                    "example",
+                    output_path,
+                    cancellation_callback=lambda: next(cancellation_states),
+                )
+
+            self.assertEqual(output_path.read_text(encoding="utf-8"), "existing csv\n")
+            get_offer.assert_called_once()
+
+    def test_keyboard_interrupt_warns_and_exits_cancellably(self) -> None:
+        with (
+            patch.object(cli, "scrape_prices", side_effect=KeyboardInterrupt),
+            patch.object(cli.sys, "stderr", new=io.StringIO()) as error_output,
+            self.assertRaises(SystemExit) as exit_context,
+        ):
+            cli.main(["--profile-url", "example"])
+
+        self.assertEqual(exit_context.exception.code, 130)
+        self.assertIn("CSV may already have been saved", error_output.getvalue())
+
+    def test_interrupt_after_export_does_not_claim_csv_was_preserved(self) -> None:
+        with (
+            patch.object(cli, "scrape_prices", return_value=Path("prices.csv")),
+            patch.object(cli, "launch_dashboard", side_effect=KeyboardInterrupt),
+            patch.object(cli.sys, "stderr", new=io.StringIO()) as error_output,
+            self.assertRaises(SystemExit) as exit_context,
+        ):
+            cli.main(["--profile-url", "example"])
+
+        self.assertEqual(exit_context.exception.code, 130)
+        self.assertIn("CSV may already have been saved", error_output.getvalue())
+
     def test_default_csv_paths_remain_at_project_root(self) -> None:
         expected = Path(__file__).resolve().parents[1] / "steam_prices.csv"
         with (

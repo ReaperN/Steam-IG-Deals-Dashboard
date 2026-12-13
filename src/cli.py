@@ -6,6 +6,7 @@ import os
 import re
 import sys
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import cast
 
@@ -30,6 +31,10 @@ def default_output_path() -> Path:
 
 
 DEFAULT_OUTPUT_PATH = default_output_path()
+
+
+class ScrapeCancelled(RuntimeError):
+    """Raised when an in-progress scrape is deliberately cancelled."""
 
 
 class CliArguments(argparse.Namespace):
@@ -57,14 +62,26 @@ def scrape_prices(
     output_path: Path,
     country_code: str = COUNTRY_CODE,
     currency: str = "EUR",
+    *,
+    cancellation_callback: Callable[[], bool] | None = None,
 ) -> Path:
     """Scrape a profile's wishlist, export its prices, and return the CSV path."""
+
+    def cancellation_requested() -> bool:
+        return cancellation_callback is not None and cancellation_callback()
+
+    if cancellation_requested():
+        raise ScrapeCancelled("The wishlist scan was cancelled.")
+
     wishlist_url = wishlist_url_for_profile(profile_url)
     wishlist_rows = extract_wishlist_rows(wishlist_url, country_code=country_code)
     if not wishlist_rows:
         raise RuntimeError(
             "No games were loaded from the wishlist. Is the profile public?"
         )
+
+    if cancellation_requested():
+        raise ScrapeCancelled("The wishlist scan was cancelled.")
 
     for row in wishlist_rows:
         parse_price(row["Steam Price"], currency, country_code=country_code)
@@ -76,6 +93,8 @@ def scrape_prices(
     with requests.Session() as session:
         http_session = cast(HttpSession, session)
         for row in wishlist_rows:
+            if cancellation_requested():
+                raise ScrapeCancelled("The wishlist scan was cancelled.")
             game = row["Game Name"]
             steam_price = row["Steam Price"]
             original_steam_price = row["Original Steam Price"]
@@ -105,8 +124,12 @@ def scrape_prices(
                 )
             )
             # Space out sequential storefront lookups to avoid a request burst.
+            if cancellation_requested():
+                raise ScrapeCancelled("The wishlist scan was cancelled.")
             time.sleep(INSTANT_GAMING_REQUEST_DELAY_SECONDS)
 
+    if cancellation_requested():
+        raise ScrapeCancelled("The wishlist scan was cancelled.")
     _warn_if_search_markup_may_have_changed(inspections)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     saved_path = write_prices_to_csv(
@@ -191,6 +214,13 @@ def main(argv: list[str] | None = None) -> None:
             stream.reconfigure(errors="backslashreplace")
     try:
         _run(argv)
+    except KeyboardInterrupt:
+        print(
+            "⚠️ Interrupted. The CSV may already have been saved.",
+            file=sys.stderr,
+        )
+        _wait_for_error_acknowledgement()
+        raise SystemExit(130)
     except SystemExit as exc:
         if exc.code not in (None, 0):
             _wait_for_error_acknowledgement()
@@ -251,6 +281,11 @@ def _run(argv: list[str] | None = None) -> None:
             country_code=args.country,
             currency=args.currency,
         )
+    except ScrapeCancelled as exc:
+        print(
+            f"⚠️ Scan cancelled: {exc}. No CSV was written or replaced.", file=sys.stderr
+        )
+        raise SystemExit(130)
     except requests.RequestException as exc:
         if isinstance(exc, requests.HTTPError) and exc.response is not None:
             message = f"HTTP {exc.response.status_code}"

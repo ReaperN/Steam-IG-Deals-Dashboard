@@ -34,16 +34,38 @@ class ReleasePackagingTests(unittest.TestCase):
             package_release.MAX_RELEASE_DOWNLOAD_BYTES
             // package_release.RELEASE_DOWNLOAD_CHUNK_BYTES
         ) + [b"x"]
+        opener = MagicMock()
+        opener.open.return_value = response
 
         with (
-            patch.object(package_release, "urlopen", return_value=response),
+            patch.object(package_release, "build_opener", return_value=opener),
             self.assertRaisesRegex(ValueError, "1 MiB limit"),
         ):
+            package_release._download(  # pyright: ignore[reportPrivateUsage]
+                "https://raw.githubusercontent.com/tcltk/tcl/core/license"
+            )
+
+        response.__exit__.assert_called_once()
+
+    def test_download_rejects_untrusted_license_hosts(self) -> None:
+        with self.assertRaisesRegex(ValueError, "untrusted URL"):
             package_release._download(  # pyright: ignore[reportPrivateUsage]
                 "https://example.test/license"
             )
 
-        response.__exit__.assert_called_once()
+    def test_download_redirect_handler_rejects_redirects(self) -> None:
+        handler = (
+            package_release._LicenseDownloadRedirectHandler()  # pyright: ignore[reportPrivateUsage]
+        )
+        with self.assertRaisesRegex(ValueError, "HTTP redirect"):
+            handler.redirect_request(
+                MagicMock(),
+                MagicMock(),
+                302,
+                "Found",
+                MagicMock(),
+                "https://example.test/license",
+            )
 
     def test_packages_licenses_and_matching_checksum(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

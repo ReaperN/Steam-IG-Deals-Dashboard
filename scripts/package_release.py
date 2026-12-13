@@ -12,8 +12,12 @@ import tempfile
 import tkinter
 from pathlib import Path
 from typing import TypeGuard
-from urllib.parse import quote
-from urllib.request import urlopen
+from urllib.parse import quote, urlsplit
+from urllib.request import (
+    HTTPRedirectHandler,
+    Request,
+    build_opener,
+)
 from zipfile import ZIP_DEFLATED, ZipFile
 
 ASSET_NAME = "SteamDealDashboard-Windows.zip"
@@ -21,10 +25,45 @@ SBOM_NAME = "SBOM.cdx.json"
 MAX_RELEASE_DOWNLOAD_BYTES = 1024 * 1024
 RELEASE_DOWNLOAD_CHUNK_BYTES = 64 * 1024
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+ALLOWED_LICENSE_DOWNLOAD_HOSTS = frozenset(
+    {"docs.python.org", "raw.githubusercontent.com"}
+)
+
+
+class _LicenseDownloadRedirectHandler(HTTPRedirectHandler):
+    """Reject redirects so license assets cannot move to untrusted hosts."""
+
+    def redirect_request(
+        self,
+        req: Request,
+        fp: object,
+        code: int,
+        msg: str,
+        headers: object,
+        newurl: str,
+    ) -> Request:
+        raise ValueError("Downloaded license file used an HTTP redirect.")
 
 
 def _download(url: str) -> bytes:
-    with urlopen(url, timeout=30) as response:
+    parsed_url = urlsplit(url)
+    try:
+        allowed_port = parsed_url.port in {None, 443}
+    except ValueError:
+        allowed_port = False
+    if (
+        parsed_url.scheme != "https"
+        or parsed_url.hostname is None
+        or parsed_url.hostname.casefold() not in ALLOWED_LICENSE_DOWNLOAD_HOSTS
+        or not allowed_port
+    ):
+        raise ValueError("Downloaded license file used an untrusted URL.")
+
+    opener = build_opener(_LicenseDownloadRedirectHandler())
+    with opener.open(
+        Request(url, headers={"User-Agent": "SteamDealDashboard"}),
+        timeout=30,
+    ) as response:
         content_length = response.headers.get("Content-Length")
         if content_length is not None:
             try:

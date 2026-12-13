@@ -141,6 +141,93 @@ class WishlistApiTests(unittest.TestCase):
                 )
             )
 
+    def test_rejects_invalid_country_and_vanity_resolution_payload(self) -> None:
+        with self.assertRaisesRegex(ValueError, "two letters"):
+            extract_wishlist_rows(
+                wishlist_url_for_profile("76561198012345678"), country_code="D"
+            )
+
+        self.session.get.return_value = make_response(200, "not-a-steam-id")
+        with (
+            patch("wishlist.requests.Session", return_value=self.session),
+            self.assertRaisesRegex(ValueError, "vanity URL"),
+        ):
+            extract_wishlist_rows(wishlist_url_for_profile("example"))
+
+    def test_retries_transient_failures_and_sleeps_between_attempts(self) -> None:
+        self.session.get.side_effect = [
+            make_response(500, "temporary"),
+            make_response(200, payload=[]),
+        ]
+        with (
+            patch("wishlist.requests.Session", return_value=self.session),
+            patch("wishlist.time.sleep") as sleep,
+        ):
+            rows = extract_wishlist_rows(wishlist_url_for_profile("76561198012345678"))
+
+        self.assertEqual(rows, [])
+        sleep.assert_called_once()
+
+    def test_retries_network_errors_until_the_final_attempt(self) -> None:
+        self.session.get.side_effect = [
+            requests.ConnectionError("temporary"),
+            requests.ConnectionError("final"),
+        ]
+        with (
+            patch("wishlist.requests.Session", return_value=self.session),
+            patch("wishlist.time.sleep"),
+            self.assertRaises(requests.ConnectionError),
+        ):
+            extract_wishlist_rows(wishlist_url_for_profile("76561198012345678"))
+
+    def test_rejects_invalid_item_store_and_purchase_shapes(self) -> None:
+        for payload in (
+            ["not-an-object"],
+            [{"storeItem": "invalid"}],
+            [{"storeItem": {"bestPurchaseOption": "invalid"}}],
+        ):
+            with self.subTest(payload=payload):
+                self.session.get.return_value = make_response(200, payload=payload)
+                with (
+                    patch("wishlist.requests.Session", return_value=self.session),
+                    self.assertRaises(TypeError),
+                ):
+                    extract_wishlist_rows(wishlist_url_for_profile("76561198012345678"))
+
+    def test_rejects_invalid_json_and_deduplicates_game_titles(self) -> None:
+        self.session.get.return_value = make_response(200, "{invalid")
+        with (
+            patch("wishlist.requests.Session", return_value=self.session),
+            self.assertRaisesRegex(ValueError, "valid JSON"),
+        ):
+            extract_wishlist_rows(wishlist_url_for_profile("76561198012345678"))
+
+        self.session.get.return_value = make_response(
+            200,
+            payload=[
+                {"storeItem": {"name": "Duplicate"}},
+                {"storeItem": {"name": "Duplicate"}},
+                {"storeItem": {"name": " "}},
+            ],
+        )
+        with patch("wishlist.requests.Session", return_value=self.session):
+            rows = extract_wishlist_rows(wishlist_url_for_profile("76561198012345678"))
+        self.assertEqual(
+            rows,
+            [
+                {
+                    "Game Name": "Duplicate",
+                    "Steam Price": "",
+                    "Original Steam Price": "",
+                },
+                {
+                    "Game Name": "Game Unlisted On Steam",
+                    "Steam Price": "",
+                    "Original Steam Price": "",
+                },
+            ],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

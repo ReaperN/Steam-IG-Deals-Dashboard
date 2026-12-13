@@ -3,10 +3,71 @@
 import unittest
 from unittest.mock import Mock
 
+import requests
+
 from http_utils import get_limited_response, read_response_text
 
 
 class HttpResponseReadingTests(unittest.TestCase):
+    def test_rejects_invalid_response_size_limit(self) -> None:
+        response = Mock()
+        with self.assertRaisesRegex(ValueError, "positive"):
+            read_response_text(response, max_bytes=0)
+
+    def test_rejects_empty_redirect_location_and_too_many_redirects(self) -> None:
+        redirect = Mock()
+        redirect.status_code = 302
+        redirect.headers = {}
+        redirect.encoding = "utf-8"
+        redirect.iter_content.return_value = [b""]
+        session = Mock()
+        session.get.return_value = redirect
+
+        with self.assertRaisesRegex(ValueError, "did not include a location"):
+            get_limited_response(
+                session,
+                "https://service.test/start",
+                params=None,
+                headers={},
+                timeout=10,
+                allowed_hosts=frozenset({"service.test"}),
+            )
+
+        loop = Mock()
+        loop.status_code = 302
+        loop.headers = {"Location": "/loop"}
+        loop.encoding = "utf-8"
+        loop.iter_content.return_value = [b""]
+        session.get.return_value = loop
+        with self.assertRaises(requests.TooManyRedirects):
+            get_limited_response(
+                session,
+                "https://service.test/start",
+                params=None,
+                headers={},
+                timeout=10,
+                allowed_hosts=frozenset({"service.test"}),
+            )
+
+    def test_rejects_initial_http_credentials_and_untrusted_port(self) -> None:
+        session = Mock()
+        for url in (
+            "http://service.test/start",
+            "https://user:password@service.test/start",
+            "https://service.test:8443/start",
+        ):
+            with self.subTest(url=url):
+                with self.assertRaisesRegex(ValueError, "untrusted"):
+                    get_limited_response(
+                        session,
+                        url,
+                        params=None,
+                        headers={},
+                        timeout=10,
+                        allowed_hosts=frozenset({"service.test"}),
+                    )
+        session.get.assert_not_called()
+
     def test_reads_and_decodes_streamed_response(self) -> None:
         response = Mock()
         response.headers = {"Content-Length": "5"}
