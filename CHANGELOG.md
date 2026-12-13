@@ -5,14 +5,14 @@ and uses [Semantic Versioning](https://semver.org/).
 
 ## [0.6.1] - 2026-12-13
 
-### Added
+### Added in 0.6.1
 
 - Allow a running wishlist scan to be cancelled with `Ctrl+C`; an interruption
   before export preserves the existing CSV.
 - Add coverage reporting and a 75% minimum to full CI test runs, without
   enforcing the threshold for individual tests.
 
-### Security
+### Security in 0.6.1
 
 - Restrict release-time license downloads to fixed HTTPS hosts and reject
   redirects.
