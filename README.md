@@ -16,7 +16,8 @@ The workflow is:
 1. Load a public Steam wishlist and its Steam prices.
 2. Search Instant Gaming for matching Steam offers.
 3. Export prices and savings to CSV.
-4. Open the dashboard to search, filter, and sort the results.
+4. Open the dashboard to search, filter, and sort the results, or use
+   `--no-gui` to view the top discounts in the terminal.
 
 ## Features
 
@@ -26,6 +27,10 @@ The workflow is:
   Steam markers in matching results
 - Export comparisons and savings to CSV
 - View summary metrics and search, filter, or sort results in a Tkinter dashboard
+- Track CLI scans with a Rich progress bar, spinner, game counts, percentage,
+  elapsed time, and estimated time remaining
+- Show the top 10 Steam or Instant Gaming discounts in the CLI with `--no-gui`
+- Filter for cheaper Steam offers and choose a small, standard, or large text size
 - Choose the Steam country and Instant Gaming currency
 - Run the Windows EXE without a separate Python installation
 
@@ -36,7 +41,7 @@ The workflow is:
 - An internet connection for wishlist and price requests
 
 The Windows EXE does not require Python to be installed, but still needs an
-internet connection. Source installations use `requests` and `urllib3`; no
+internet connection. Source installations use `requests`, `urllib3`, and `rich`; no
 Steam API key is required.
 
 ## Installation and Usage
@@ -45,6 +50,9 @@ Steam API key is required.
 
 Download the [latest Windows ZIP](https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/latest/download/SteamDealDashboard-Windows.zip),
 verify it as described below, then extract it and run `SteamDealDashboard.exe`.
+See the [changelog](CHANGELOG.md) for release notes and the
+[releases page](https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases)
+for earlier versions.
 Enter a Steam profile URL or identifier when prompted. The ZIP also contains
 the project license and third-party license notices and a CycloneDX SBOM
 listing the bundled CPython, Tcl/Tk, and Python packages with their versions.
@@ -138,7 +146,7 @@ These options also work with the EXE when launched from PowerShell.
 | `--output` | Output CSV path | `steam_prices.csv` |
 | `--country` | Two-letter Steam price-region code | `DE` |
 | `--currency` | Instant Gaming currency code | `EUR` |
-| `--no-gui` | Save the CSV without opening the dashboard | Dashboard opens |
+| `--no-gui` | Save the CSV and show the top 10 discounts in the CLI | Dashboard opens |
 
 For example:
 
@@ -192,6 +200,11 @@ Press `Ctrl+C` during a scan to cancel it. An interruption before the export
 preserves the configured CSV; if the export has already completed, it may have
 been replaced. Build-time license downloads are limited to 1 MiB each
 and permit only the configured HTTPS Python, Tcl, and Tcl/Tk license hosts.
+Interactive CLI scans use Rich for the progress bar and the current game,
+with a spinner and estimated time remaining. Status messages remain above
+the bar, and warnings and errors remain on stderr. Redirected
+output uses one ordinary status line per completed game instead of animation.
+Progress measures completed game lookups, not the subsequent CSV export.
 Network errors are reported without printing request URLs, which may contain
 the Steam profile identifier.
 If most searches lack recognizable product cards, titles, or parseable prices,
@@ -199,6 +212,18 @@ the CLI warns that offers may be unavailable or the search page markup may
 have changed; the CSV is still saved.
 
 ## CSV and Dashboard
+
+With `--no-gui`, a successful scan prints a summary and a Rich table containing
+up to 10 games, sorted by their highest available discount percentage from
+Steam or Instant Gaming. The table shows both prices, the winning shop, and
+its absolute and percentage savings. Savings use the CSV's shared baseline:
+the original Steam price when available, otherwise the current Steam price.
+An unavailable IG offer cannot win, but a Steam discount for that game still
+qualifies. Equal discount percentages prefer Steam. Games without a positive
+discount are omitted; if none qualify, an explicit message replaces the table.
+Normal calls use the same Rich scan display and then open the dashboard
+without printing the table. Redirected output contains no terminal animation
+or color escape sequences.
 
 When running from a source checkout, `steam_prices.csv` is saved in the project
 directory. A regular Python package installation uses the current working
@@ -238,6 +263,15 @@ sorting; it is placed after available prices when sorting by Instant Gaming pric
 Dashboard summary cards describe the full wishlist, even when the table is
 filtered. The average and best deal use available Instant Gaming savings
 percentages; the best deal requires a positive saving.
+The filter dropdown also offers `Steam cheaper`: both current prices must be
+known and the Instant Gaming offer must be in stock. Equal prices and missing
+offers are excluded.
+Use `Text size` to select `Small`, `Standard`, or `Large` (9, 10, or 12 pt for
+table rows). Standard preserves the existing sizes; other dashboard text,
+row heights, and spacing adjust with the selection. The setting applies to
+the current window only and does not change automatically on resize.
+Dropdowns and scrollbars use the dashboard's dark theme. The window title bar
+also uses dark mode on Windows versions that support it.
 
 Open an existing CSV directly from the project directory:
 

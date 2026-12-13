@@ -2,12 +2,14 @@
 
 import csv
 import ctypes
+import logging
 import re
 import sys
 import tkinter as tk
 from collections.abc import Mapping, Sequence
+from ctypes import wintypes
 from pathlib import Path
-from tkinter import filedialog, messagebox, ttk
+from tkinter import filedialog, font, messagebox, ttk
 from typing import ClassVar, Protocol, cast
 
 from csv_export import FIELDNAMES, default_csv_path
@@ -23,6 +25,8 @@ MUTED = "#93A0B1"
 ACCENT = "#8798F7"
 GREEN = "#48D6A0"
 RED = "#F17D83"
+SELECTION = "#303A4A"
+SCROLLBAR_THUMB = "#465569"
 
 DEFAULT_WINDOW_WIDTH = 1415
 
@@ -30,6 +34,44 @@ DEFAULT_WINDOW_WIDTH = 1415
 def initial_window_width(screen_width: int) -> int:
     """Choose a wide default without extending past the available screen."""
     return min(DEFAULT_WINDOW_WIDTH, screen_width)
+
+
+def _set_dark_titlebar(window_id: int) -> None:
+    if sys.platform != "win32":
+        return
+    try:
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        get_parent = user32.GetParent
+        get_parent.argtypes = [wintypes.HWND]
+        get_parent.restype = wintypes.HWND
+        hwnd = get_parent(window_id)
+        if not hwnd:
+            raise ctypes.WinError(ctypes.get_last_error())
+        dwm = ctypes.WinDLL("dwmapi", use_last_error=True)
+        set_attribute = dwm.DwmSetWindowAttribute
+        set_attribute.argtypes = [
+            wintypes.HWND,
+            wintypes.DWORD,
+            ctypes.c_void_p,
+            wintypes.DWORD,
+        ]
+        set_attribute.restype = ctypes.c_long
+        enabled = wintypes.BOOL(True)
+        for attribute in (20, 19):
+            if (
+                set_attribute(
+                    hwnd, attribute, ctypes.byref(enabled), ctypes.sizeof(enabled)
+                )
+                == 0
+            ):
+                return
+        logging.getLogger(__name__).warning(
+            "Windows could not enable the dark dashboard title bar."
+        )
+    except OSError as exc:
+        logging.getLogger(__name__).warning(
+            "Windows could not enable the dark dashboard title bar: %s", exc
+        )
 
 
 class ScrollableTree(Protocol):
@@ -206,6 +248,31 @@ class PriceDashboard(tk.Tk):
         self.horizontal_update_id: str | None = None
         self.metric_values: dict[str, tk.Label] = {}
         self.metric_details: dict[str, tk.Label] = {}
+        self.fonts = {
+            (family, size): font.Font(root=self, family=family, size=size)
+            for family, size in (
+                ("Segoe UI", 9),
+                ("Segoe UI", 10),
+                ("Segoe UI Semibold", 8),
+                ("Segoe UI Semibold", 9),
+                ("Segoe UI Semibold", 21),
+                ("Segoe UI Semibold", 23),
+            )
+        }
+        self.combobox_font = font.nametofont("TkTextFont", root=self).copy()
+        self.combobox_font_size = self.combobox_font.actual("size")
+        for option, value in (
+            ("font", str(self.combobox_font)),
+            ("background", PANEL_HIGHLIGHT),
+            ("foreground", TEXT),
+            ("selectBackground", SELECTION),
+            ("selectForeground", TEXT),
+            ("highlightBackground", PANEL_HIGHLIGHT),
+            ("highlightColor", ACCENT),
+        ):
+            self.tk.call("option", "add", f"*TCombobox*Listbox.{option}", value)
+        self.font_size_var = tk.StringVar(value="Standard")
+        self.font_size_var.trace_add("write", self._on_font_size_change)
 
         self.title("Steam Price Dashboard")
         window_width = initial_window_width(self.winfo_screenwidth())
@@ -214,6 +281,8 @@ class PriceDashboard(tk.Tk):
         self.configure(bg=BACKGROUND)
         self._configure_styles()
         self._build_ui()
+        self.update_idletasks()
+        _set_dark_titlebar(self.winfo_id())
         self._load_csv(csv_path)
 
     def _configure_styles(self) -> None:
@@ -226,19 +295,22 @@ class PriceDashboard(tk.Tk):
             foreground=TEXT,
             rowheight=34,
             borderwidth=0,
-            font=("Segoe UI", 10),
+            bordercolor=PANEL,
+            lightcolor=PANEL,
+            darkcolor=PANEL,
+            font=self.fonts[("Segoe UI", 10)],
         )
         style.configure(
             "Treeview.Heading",
             background=PANEL_HIGHLIGHT,
             foreground=MUTED,
-            font=("Segoe UI Semibold", 9),
+            font=self.fonts[("Segoe UI Semibold", 9)],
             borderwidth=0,
             padding=(10, 10),
         )
         style.map(
             "Treeview",
-            background=[("selected", "#303A4A")],
+            background=[("selected", SELECTION)],
             foreground=[("selected", TEXT)],
         )
         style.configure(
@@ -247,12 +319,17 @@ class PriceDashboard(tk.Tk):
             background=PANEL_HIGHLIGHT,
             foreground=TEXT,
             arrowcolor=TEXT,
+            bordercolor=PANEL_HIGHLIGHT,
+            lightcolor=PANEL_HIGHLIGHT,
+            darkcolor=PANEL_HIGHLIGHT,
             padding=8,
         )
         style.map(
             "TCombobox",
             fieldbackground=[("readonly", PANEL_HIGHLIGHT)],
             foreground=[("readonly", TEXT)],
+            background=[("active", SELECTION), ("pressed", SELECTION)],
+            bordercolor=[("focus", ACCENT)],
         )
         style.configure(
             "TButton",
@@ -260,23 +337,27 @@ class PriceDashboard(tk.Tk):
             foreground=TEXT,
             padding=(14, 9),
             borderwidth=0,
-            font=("Segoe UI Semibold", 9),
+            font=self.fonts[("Segoe UI Semibold", 9)],
         )
-        style.map("TButton", background=[("active", "#303A4A")])
-        style.configure(
-            "Vertical.TScrollbar",
-            background=PANEL_HIGHLIGHT,
-            troughcolor=PANEL,
-            borderwidth=0,
-            arrowsize=12,
-        )
-        style.configure(
-            "Horizontal.TScrollbar",
-            background=PANEL_HIGHLIGHT,
-            troughcolor=PANEL,
-            borderwidth=0,
-            arrowsize=12,
-        )
+        style.map("TButton", background=[("active", SELECTION)])
+        for orientation in ("Vertical", "Horizontal"):
+            scrollbar_style = f"{orientation}.TScrollbar"
+            style.configure(
+                scrollbar_style,
+                background=SCROLLBAR_THUMB,
+                troughcolor=PANEL,
+                bordercolor=PANEL,
+                lightcolor=SCROLLBAR_THUMB,
+                darkcolor=SCROLLBAR_THUMB,
+                arrowcolor=TEXT,
+                borderwidth=0,
+                arrowsize=12,
+                gripcount=0,
+            )
+            style.map(
+                scrollbar_style,
+                background=[("pressed", ACCENT), ("active", "#5A6B80")],
+            )
 
     def _build_ui(self) -> None:
         content = tk.Frame(self, bg=BACKGROUND)
@@ -292,14 +373,14 @@ class PriceDashboard(tk.Tk):
             text="Steam Deal Dashboard",
             bg=BACKGROUND,
             fg=TEXT,
-            font=("Segoe UI Semibold", 23),
+            font=self.fonts[("Segoe UI Semibold", 23)],
         ).grid(row=0, column=0, sticky="w")
         tk.Label(
             header,
             text="Your wishlist prices and savings at a glance",
             bg=BACKGROUND,
             fg=MUTED,
-            font=("Segoe UI", 10),
+            font=self.fonts[("Segoe UI", 10)],
         ).grid(row=1, column=0, sticky="w", pady=(4, 0))
         ttk.Button(header, text="Open CSV", command=self._choose_csv).grid(
             row=0, column=1, rowspan=2, sticky="e"
@@ -331,7 +412,7 @@ class PriceDashboard(tk.Tk):
             fg=TEXT,
             insertbackground=TEXT,
             relief="flat",
-            font=("Segoe UI", 10),
+            font=self.fonts[("Segoe UI", 10)],
         )
         self.search.grid(row=0, column=0, sticky="ew", ipady=9, padx=(0, 12))
         self.bind("<Button-1>", self.clear_empty_search_focus, add="+")
@@ -341,9 +422,25 @@ class PriceDashboard(tk.Tk):
             toolbar,
             textvariable=self.filter_var,
             state="readonly",
-            values=("All games", "IG cheaper", "IG price available"),
+            font=self.combobox_font,
+            values=("All games", "IG cheaper", "IG price available", "Steam cheaper"),
             width=22,
         ).grid(row=0, column=1, sticky="e")
+        tk.Label(
+            toolbar,
+            text="Text size",
+            bg=BACKGROUND,
+            fg=MUTED,
+            font=self.fonts[("Segoe UI", 9)],
+        ).grid(row=0, column=2, padx=(12, 6))
+        ttk.Combobox(
+            toolbar,
+            textvariable=self.font_size_var,
+            state="readonly",
+            font=self.combobox_font,
+            values=("Small", "Standard", "Large"),
+            width=10,
+        ).grid(row=0, column=3, sticky="e")
 
         table_panel = tk.Frame(content, bg=PANEL, highlightthickness=1)
         table_panel.configure(highlightbackground="#252D38")
@@ -398,7 +495,7 @@ class PriceDashboard(tk.Tk):
             bg=BACKGROUND,
             fg=MUTED,
             anchor="w",
-            font=("Segoe UI", 9),
+            font=self.fonts[("Segoe UI", 9)],
         )
         self.status_label.grid(row=4, column=0, sticky="ew", pady=(12, 0))
 
@@ -422,14 +519,14 @@ class PriceDashboard(tk.Tk):
             text=title,
             bg=PANEL,
             fg=MUTED,
-            font=("Segoe UI Semibold", 8),
+            font=self.fonts[("Segoe UI Semibold", 8)],
         ).pack(anchor="w")
         value = tk.Label(
             card,
             text="—",
             bg=PANEL,
             fg=ACCENT if key == "best" else TEXT,
-            font=("Segoe UI Semibold", 21),
+            font=self.fonts[("Segoe UI Semibold", 21)],
         )
         value.pack(anchor="w", pady=(8, 3))
         detail = tk.Label(
@@ -437,7 +534,7 @@ class PriceDashboard(tk.Tk):
             text="",
             bg=PANEL,
             fg=MUTED,
-            font=("Segoe UI", 9),
+            font=self.fonts[("Segoe UI", 9)],
             anchor="w",
             justify="left",
         )
@@ -490,6 +587,16 @@ class PriceDashboard(tk.Tk):
                 or (
                     _ig_available(row)
                     and parse_number(row.get("Instant Gaming Price", "")) is not None
+                )
+            )
+            and (
+                selected_filter != "Steam cheaper"
+                or (
+                    _ig_available(row)
+                    and (steam := parse_number(row.get("Steam Price", ""))) is not None
+                    and (ig := parse_number(row.get("Instant Gaming Price", "")))
+                    is not None
+                    and steam < ig
                 )
             )
         ]
@@ -582,6 +689,27 @@ class PriceDashboard(tk.Tk):
 
     def _on_filter_change(self, *_: str) -> None:
         self._render_table()
+
+    def _on_font_size_change(self, *_: str) -> None:
+        delta = {"Small": -1, "Standard": 0, "Large": 2}[self.font_size_var.get()]
+        for (_family, size), selected_font in self.fonts.items():
+            selected_font.configure(size=size + delta)
+        self.combobox_font.configure(size=self.combobox_font_size + delta)
+        style = ttk.Style(self)
+        style.configure("Treeview", rowheight=34 + delta * 3)
+        style.configure("Treeview.Heading", padding=(10 + delta, 10 + delta))
+        style.configure("TCombobox", padding=8 + delta)
+        style.configure("TButton", padding=(14 + delta, 9 + delta))
+        self.search.grid_configure(ipady=9 + delta)
+        for column in self.columns:
+            self.tree.column(
+                column,
+                width=round(
+                    (240 if column == "Game Name" else 135) * (10 + delta) / 10
+                ),
+                minwidth=round(110 * (10 + delta) / 10),
+            )
+        self._schedule_horizontal_scrollbar_update()
 
 
 def launch_dashboard(csv_path: Path) -> None:
