@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=77.0.3"]
+requires = ["setuptools>=84.1.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -17,7 +17,14 @@ dependencies = [
 
 [project.optional-dependencies]
 build = ["pyinstaller>=6.0.0"]
-dev = ["pip-audit>=2.9.0", "pytest>=8.0", "pyright>=1.1.390", "ruff>=0.9"]
+dev = [
+    "filelock>=4.3.0",
+    "pip-audit>=2.9.0",
+    "pyright>=1.1.390",
+    "pytest>=8.0",
+    "ruff>=0.9",
+    "setuptools>=84.1.0",
+]
 
 [project.scripts]
 steam-deal-scraper = "cli:main"
