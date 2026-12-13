@@ -12,5 +12,8 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 python -m pyright
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+python -m pip_audit
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
 python -m pytest
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

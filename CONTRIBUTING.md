@@ -49,7 +49,9 @@ Move the relevant unreleased changes in [CHANGELOG.md](CHANGELOG.md) into a
 dated `## [VERSION] - YYYY-MM-DD` entry, add its release link, and update the
 version in `pyproject.toml` before tagging.
 Pushing a stable tag such as `v0.3.0` runs the Windows CI checks, builds the
-EXE, packages license notices and a SHA-256 checksum, and publishes a release.
+EXE, packages license notices, and publishes a release with the [Windows ZIP](https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/latest/download/SteamDealDashboard-Windows.zip),
+[CycloneDX SBOM](https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/latest/download/SBOM.cdx.json),
+and [SHA-256 checksums](https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/latest/download/SHA256SUMS.txt).
 The packaged Python distribution licenses are selected from the PyInstaller
 analysis, including bundled components of build tools; unknown installed files
 stop packaging rather than being silently omitted.

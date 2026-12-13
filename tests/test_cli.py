@@ -161,7 +161,7 @@ class CliTests(unittest.TestCase):
             }
         ]
         session = Mock()
-        session.get.side_effect = [
+        responses = [
             Mock(
                 status_code=200,
                 text='<article class="item"><a href="/orwell-steam/"></a>'
@@ -174,6 +174,20 @@ class CliTests(unittest.TestCase):
                 'content="http://schema.org/OutOfStock">',
             ),
         ]
+        for response, body in zip(
+            responses,
+            (
+                '<article class="item"><a href="/orwell-steam/"></a>'
+                '<span class="title">Orwell (Steam)</span>'
+                '<div class="price">0.99€</div></article>',
+                '<meta itemprop="availability" content="http://schema.org/OutOfStock">',
+            ),
+            strict=True,
+        ):
+            response.encoding = "utf-8"
+            response.headers = {"Content-Length": str(len(body.encode("utf-8")))}
+            response.iter_content.return_value = [body.encode("utf-8")]
+        session.get.side_effect = responses
         with (
             tempfile.TemporaryDirectory() as directory,
             patch.object(cli, "extract_wishlist_rows", return_value=rows),
@@ -466,6 +480,7 @@ class CliTests(unittest.TestCase):
     def test_wishlist_http_error_does_not_print_request_url(self) -> None:
         response = requests.Response()
         response.status_code = 403
+        response.raw = io.BytesIO()
         response.url = (
             "https://www.steamwishlistcalculator.com/api/resolveVanityUrl"
             "?vanityUrl=private-name"

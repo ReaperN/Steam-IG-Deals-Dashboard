@@ -2,7 +2,8 @@
 
 import unittest
 from pathlib import Path
-from unittest.mock import Mock
+from typing import cast
+from unittest.mock import Mock, patch
 
 import requests
 
@@ -14,6 +15,10 @@ from pricing import (
     inspect_search_html,
     parse_price,
 )
+
+
+def mock_response_text(response: object) -> str:
+    return cast(requests.Response, response).text
 
 
 def result(title: str, url: str, price: str) -> str:
@@ -28,6 +33,14 @@ def result(title: str, url: str, price: str) -> str:
 
 
 class InstantGamingMatchingTests(unittest.TestCase):
+    def setUp(self) -> None:
+        patcher = patch(
+            "http_utils.read_response_text",
+            side_effect=mock_response_text,
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_offer_reads_stock_from_the_selected_product_page(self) -> None:
         search = result(
             "Orwell: Keeping an Eye On You - PC (Steam)",
@@ -48,6 +61,7 @@ class InstantGamingMatchingTests(unittest.TestCase):
 
         self.assertEqual((offer.price, offer.availability), ("0.99€", "Out of stock"))
         self.assertEqual(session.get.call_count, 2)
+        self.assertTrue(session.get.call_args.kwargs["stream"])
 
     def test_offer_marks_unrecognized_stock_as_unknown(self) -> None:
         session = Mock()
@@ -117,6 +131,7 @@ class InstantGamingMatchingTests(unittest.TestCase):
         self.assertEqual(
             session.get.call_args.kwargs["headers"]["Accept-Language"], "en-US,en;q=0.9"
         )
+        self.assertTrue(session.get.call_args.kwargs["stream"])
 
     def test_get_price_reports_search_structure_to_callback(self) -> None:
         session = Mock()

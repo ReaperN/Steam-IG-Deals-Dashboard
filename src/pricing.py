@@ -3,13 +3,15 @@
 import re
 import time
 import unicodedata
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from dataclasses import dataclass
 from html.parser import HTMLParser
-from typing import Literal, Protocol, cast
+from typing import Literal, cast
 from urllib.parse import urljoin, urlsplit
 
 import requests
+
+from http_utils import HttpSession, get_limited_response
 
 EDITION_SUFFIX_WORDS = frozenset(
     {
@@ -88,26 +90,6 @@ Availability = Literal["In stock", "Out of stock", "Unknown", "Not found"]
 class InstantGamingOffer:
     price: str | None
     availability: Availability
-
-
-class HttpResponse(Protocol):
-    """Minimal response interface needed by the price lookup."""
-
-    status_code: int
-    text: str
-
-
-class HttpSession(Protocol):
-    """Minimal session interface used for reusable HTTP requests."""
-
-    def get(
-        self,
-        url: str,
-        *,
-        params: Mapping[str, str | int],
-        headers: Mapping[str, str],
-        timeout: int,
-    ) -> HttpResponse: ...
 
 
 @dataclass(frozen=True)
@@ -389,14 +371,22 @@ def get_offer(
     if parsed_url.scheme != "https" or parsed_url.netloc != "www.instant-gaming.com":
         raise ValueError("Instant Gaming search returned an invalid product URL.")
     time.sleep(INSTANT_GAMING_REQUEST_DELAY_SECONDS)
-    response = session.get(url, params={}, headers=HEADERS, timeout=20)
+    response, response_text = get_limited_response(
+        session,
+        url,
+        params={},
+        headers=HEADERS,
+        timeout=20,
+        allowed_hosts=frozenset({"www.instant-gaming.com", "instant-gaming.com"}),
+    )
     if response.status_code != 200:
+        response.close()
         raise requests.HTTPError(
             f"Instant Gaming product page returned HTTP {response.status_code} "
             f"for {game!r}."
         )
     parser = _AvailabilityParser()
-    parser.feed(response.text)
+    parser.feed(response_text)
     parser.close()
     if len(parser.values) == 1:
         if parser.values[0] in {
@@ -429,12 +419,20 @@ def _get_price_with_session(
         "type[]": "Steam",
         "currency": currency,
     }
-    response = session.get(url, params=params, headers=HEADERS, timeout=20)
+    response, response_text = get_limited_response(
+        session,
+        url,
+        params=params,
+        headers=HEADERS,
+        timeout=20,
+        allowed_hosts=frozenset({"www.instant-gaming.com", "instant-gaming.com"}),
+    )
     if response.status_code != 200:
+        response.close()
         raise requests.HTTPError(
             f"Instant Gaming returned HTTP {response.status_code} for {game!r}."
         )
-    inspection = inspect_search_html(response.text, game, currency)
+    inspection = inspect_search_html(response_text, game, currency)
     if inspection_callback is not None:
         inspection_callback(inspection)
     return inspection.price

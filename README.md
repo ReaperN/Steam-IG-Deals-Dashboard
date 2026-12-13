@@ -46,11 +46,13 @@ internet connection. The runtime dependency for source installations is
 Download the [latest Windows ZIP](https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/latest/download/SteamDealDashboard-Windows.zip),
 extract it, and run `SteamDealDashboard.exe`. Enter a Steam profile URL or
 identifier when prompted. The ZIP also contains the project license and
-third-party license notices.
+third-party license notices and a CycloneDX SBOM listing the bundled CPython,
+Tcl/Tk, and Python packages with their versions. The SBOM is also available as
+a separate [release asset](https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/latest/download/SBOM.cdx.json).
 
 The [latest release](https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/latest)
-also includes a SHA-256 checksum for the ZIP. The EXE is unsigned, so Windows
-may display a warning.
+also includes SHA-256 checksums for the ZIP and SBOM. The EXE is unsigned, so
+Windows may display a warning.
 
 ### Run from source on Windows
 
@@ -149,6 +151,9 @@ as missing offers or producing an incorrect comparison. If availability cannot
 be determined, it is shown as `Unknown` and a warning is printed. The comparison
 uses the selected Steam region; different purchase regions, activation
 restrictions, and additional Instant Gaming fees are not considered.
+External HTTP response bodies are streamed and limited to 10 MiB each; an
+oversized response aborts the run instead of being parsed.
+Build-time license downloads are limited to 1 MiB each.
 Network errors are reported without printing request URLs, which may contain
 the Steam profile identifier.
 If most searches lack recognizable product cards, titles, or parseable prices,
@@ -245,11 +250,14 @@ python -m compileall -q main.py show_csv.py src scripts tests
 python -m ruff format --check main.py show_csv.py src scripts tests
 python -m ruff check main.py show_csv.py src scripts tests
 python -m pyright
+python -m pip_audit
 python -m pytest
 ```
 
 The tests use mocks and do not require a Steam profile or access to
-SteamWishlistCalculator.com or Instant Gaming. CI checks Python 3.10 and 3.13.
+SteamWishlistCalculator.com or Instant Gaming. CI checks Python 3.10 and 3.13
+and audits the installed runtime, development, and build dependencies for
+known vulnerabilities.
 
 ### Debugging in VS Code
 

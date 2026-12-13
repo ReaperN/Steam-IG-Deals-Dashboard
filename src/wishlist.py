@@ -2,10 +2,13 @@
 
 import re
 import time
+from json import loads
 from typing import cast
 from urllib.parse import quote, unquote, urlsplit
 
 import requests
+
+from http_utils import HttpResponse, HttpSession, get_limited_response
 
 REQUEST_DELAY_SECONDS = 5
 MAX_RETRIES = 2
@@ -75,40 +78,53 @@ def _profile_identifier_from_wishlist_url(url: str) -> str:
 
 
 def _get_api_response(
-    session: requests.Session,
+    session: HttpSession,
     endpoint: str,
     params: dict[str, str] | None = None,
-) -> requests.Response:
+) -> tuple[HttpResponse, str]:
     """Retry transient failures and return client errors for caller handling."""
     url = f"{STEAM_WISHLIST_CALCULATOR_API_URL}/{endpoint}"
     for attempt in range(MAX_RETRIES):
         try:
-            response = session.get(url, params=params, timeout=REQUEST_TIMEOUT_SECONDS)
+            response, body = get_limited_response(
+                session,
+                url,
+                params=params,
+                headers={},
+                timeout=REQUEST_TIMEOUT_SECONDS,
+                allowed_hosts=frozenset(
+                    {"steamwishlistcalculator.com", "www.steamwishlistcalculator.com"}
+                ),
+            )
         except requests.RequestException:
             if attempt == MAX_RETRIES - 1:
                 raise
         else:
             # HTTP 4xx responses are not transient and should not be retried.
             if response.status_code < 500 or attempt == MAX_RETRIES - 1:
-                return response
+                if response.status_code < 400 or (
+                    response.status_code == 400 and endpoint == "wishlist"
+                ):
+                    return response, body
+                return response, ""
 
         time.sleep(REQUEST_DELAY_SECONDS)
 
     raise RuntimeError("The wishlist API could not be reached.")
 
 
-def _resolve_steam_id(session: requests.Session, identifier: str) -> str:
+def _resolve_steam_id(session: HttpSession, identifier: str) -> str:
     """Return a numeric Steam ID, resolving vanity identifiers when needed."""
     if re.fullmatch(r"\d{17}", identifier):
         return identifier
 
-    response = _get_api_response(
+    response, body = _get_api_response(
         session,
         "resolveVanityUrl",
         params={"vanityUrl": identifier},
     )
     response.raise_for_status()
-    steam_id = response.text.strip()
+    steam_id = body.strip()
     if not re.fullmatch(r"\d{17}", steam_id):
         raise ValueError("The vanity URL could not be resolved to a Steam ID.")
     return steam_id
@@ -187,7 +203,7 @@ def extract_wishlist_rows(
         raise ValueError("The country code must consist of two letters.")
     with requests.Session() as session:
         steam_id = _resolve_steam_id(session, identifier)
-        response = _get_api_response(
+        response, body = _get_api_response(
             session,
             "wishlist",
             params={"steamId": steam_id, "countryCode": country_code},
@@ -195,7 +211,7 @@ def extract_wishlist_rows(
 
         if (
             response.status_code == 400
-            and response.text.strip().lower() == "wishlist empty or private"
+            and body.strip().lower() == "wishlist empty or private"
         ):
             print(
                 "⚠️ The wishlist is empty or private. Use a public wishlist "
@@ -205,7 +221,7 @@ def extract_wishlist_rows(
 
         response.raise_for_status()
         try:
-            payload = response.json()
+            payload = loads(body)
         except ValueError as exc:
             raise ValueError("The wishlist API did not return valid JSON.") from exc
         return _rows_from_api_payload(payload)

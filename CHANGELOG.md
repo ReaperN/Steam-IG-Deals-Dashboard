@@ -3,6 +3,25 @@
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+## [0.6.0] - 2026-12-13
+
+### Added
+
+- Add dependency vulnerability audits to CI and a CycloneDX SBOM to releases,
+  including CPython, Tcl/Tk, and bundled package versions.
+- Bound external HTTP response sizes and safely follow same-service redirects.
+- Limit release-time license downloads to 1 MiB.
+
+### Changed
+
+- Raise minimum dependency versions to include the reviewed security fixes.
+
+### Security
+
+- Limit CI token permissions and pin GitHub Actions to commit SHAs.
+
 ## [0.5.0] - 2026-12-12
 
 ### Added in 0.5.0
@@ -83,6 +102,7 @@ and uses [Semantic Versioning](https://semver.org/).
 - Initial Windows release with a standalone EXE and license notices.
 
 [0.5.0]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/tag/v0.5.0
+[0.6.0]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/tag/v0.6.0
 [0.4.0]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/tag/v0.4.0
 [0.3.1]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/tag/v0.3.1
 [0.3.0]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/tag/v0.3.0
