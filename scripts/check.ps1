@@ -21,5 +21,5 @@ if ([int]$pythonMinor -ge 11) {
     Write-Host "Skipping pip-audit; CI runs it under Python 3.13."
 }
 
-python -m pytest
+python -m pytest --cov=src --cov=scripts --cov-report=term-missing --cov-fail-under=75
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

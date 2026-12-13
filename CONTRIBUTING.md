@@ -26,11 +26,15 @@ python -m compileall -q main.py show_csv.py src scripts tests
 python -m ruff format --check main.py show_csv.py src scripts tests
 python -m ruff check main.py show_csv.py src scripts tests
 python -m pyright
-python -m pytest
+python -m pip_audit
+python -m pytest --cov=src --cov=scripts --cov-report=term-missing --cov-fail-under=75
 ```
 
 Tests use mocks and do not require a Steam profile or network access. CI runs
-on Windows with Python 3.10 and 3.13.
+on Windows with Python 3.10 and 3.13; the dependency audit runs on Python 3.13.
+Skip `pip_audit` when running these commands with Python 3.10.
+The full test run reports coverage and requires at least 75%. To run a single
+test file without that requirement, use `python -m pytest tests\test_dashboard.py`.
 
 ## Changes and Pull Requests
 

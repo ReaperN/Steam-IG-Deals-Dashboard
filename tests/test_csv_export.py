@@ -9,6 +9,23 @@ from csv_export import write_prices_to_csv
 
 
 class CsvExportTests(unittest.TestCase):
+    def test_rejects_non_tuple_and_short_tuple_csv_rows(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "prices.csv"
+            with self.assertRaisesRegex(ValueError, "at least 3 values"):
+                write_prices_to_csv([("Only", "20€")], path)
+            with self.assertRaisesRegex(ValueError, "at least 3 values"):
+                write_prices_to_csv([("Only",)], path)
+
+    def test_writes_three_value_tuple_with_default_availability(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "prices.csv"
+            write_prices_to_csv([("Game", "20€", "15€")], path)
+            with path.open(encoding="utf-8-sig", newline="") as handle:
+                row = next(csv.DictReader(handle))
+        self.assertEqual(row["Instant Gaming Availability"], "Unknown")
+        self.assertEqual(row["Instant Gaming Savings"], "")
+
     def test_writes_comparison_fields(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             output_path = Path(directory) / "prices.csv"
