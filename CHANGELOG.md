@@ -5,6 +5,13 @@ and uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-14
+
+### Security in 0.7.1
+
+- Escape terminal control characters in external CLI text to prevent
+  terminal escape-sequence injection without altering exported data.
+
 ## [0.7.0] - 2026-12-14
 
 ### Changed in 0.7.0
@@ -156,7 +163,8 @@ and uses [Semantic Versioning](https://semver.org/).
 
 - Initial Windows release with a standalone EXE and license notices.
 
-[Unreleased]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/compare/v0.7.1...HEAD
+[0.7.1]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/tag/v0.7.1
 [0.7.0]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/tag/v0.7.0
 [0.6.3]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/tag/v0.6.3
 [0.6.2]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/tag/v0.6.2

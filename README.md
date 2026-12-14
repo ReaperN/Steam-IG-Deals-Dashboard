@@ -53,6 +53,8 @@ verify it as described below, then extract it and run `SteamDealDashboard.exe`.
 See the [changelog](CHANGELOG.md) for release notes and the
 [releases page](https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases)
 for earlier versions.
+[v0.7.1](https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/tag/v0.7.1)
+fixes terminal control-sequence injection in CLI output.
 Enter a Steam profile URL or identifier when prompted. The ZIP also contains
 the project license and third-party license notices and a CycloneDX SBOM
 listing the bundled CPython, Tcl/Tk, and Python packages with their versions.
@@ -204,6 +206,8 @@ Interactive CLI scans use Rich for the progress bar and the current game,
 with a spinner and estimated time remaining. Status messages remain above
 the bar, and warnings and errors remain on stderr. Redirected
 output uses one ordinary status line per completed game instead of animation.
+Control characters in external text are displayed as escaped values in the
+CLI; the original game data remains unchanged for searches and CSV export.
 Progress measures completed game lookups, not the subsequent CSV export.
 Network errors are reported without printing request URLs, which may contain
 the Steam profile identifier.
