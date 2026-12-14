@@ -5,9 +5,25 @@ and uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-Planned for 0.8.0; not yet released.
+## [0.8.0] - 2026-12-14
 
-### Fixed
+### Added in 0.8.0
+
+- Support source installations and GUI tests on Windows, Linux, and macOS.
+- Run the CLI without Tkinter or a graphical display in `--no-gui` mode.
+
+### Changed in 0.8.0
+
+- Configure Python quality and GUI tests on Windows, Linux, and macOS, and gate
+  Windows releases on their own GUI tests.
+- Collect Tk package version metadata for Windows release SBOMs without
+  opening a window.
+- Update pip in CI and release environments before installing and auditing
+  dependencies.
+- Use Python-level pytest output capture to avoid intermittent Windows Tk
+  initialization errors with file-descriptor capture.
+
+### Fixed in 0.8.0
 
 - Preserve the matching price and warn when the product availability request
   fails with an HTTP, network, or response decoding error; TLS errors abort.
@@ -17,18 +33,7 @@ Planned for 0.8.0; not yet released.
 - Record the full Tk patch version in release SBOMs.
 - Cancel pending dashboard scrollbar updates when the window closes.
 
-### Changed
-
-- Configure Python quality and GUI tests on Windows, Linux, and macOS, and gate
-  Windows releases on their own GUI tests.
-- Keep the CLI usable without Tkinter in `--no-gui` mode and collect Tk package
-  version metadata for Windows release SBOMs without opening a window.
-- Update pip in CI and release environments before installing and auditing
-  dependencies.
-- Use Python-level pytest output capture to avoid intermittent Windows Tk
-  initialization errors with file-descriptor capture.
-
-### Security
+### Security in 0.8.0
 
 - Escape bidirectional formatting controls in external CLI text.
 
@@ -190,7 +195,8 @@ Planned for 0.8.0; not yet released.
 
 - Initial Windows release with a standalone EXE and license notices.
 
-[Unreleased]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/compare/v0.7.1...HEAD
+[Unreleased]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/tag/v0.8.0
 [0.7.1]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/tag/v0.7.1
 [0.7.0]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/tag/v0.7.0
 [0.6.3]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/tag/v0.6.3

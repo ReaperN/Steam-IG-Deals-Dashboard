@@ -11,11 +11,8 @@ Gaming for matching **Steam key offers**, and displays price comparisons in a
 desktop dashboard. Use it to find potentially cheaper offers and explore your
 results without manually checking every game.
 
-The source changes planned for 0.8.0 are described in the
-[unreleased changelog](CHANGELOG.md#unreleased). Python quality and GUI tests
-run in CI on Windows, Linux, and macOS. The latest published Windows release
-may not yet include these changes; see the
-[latest release notes](https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/latest).
+Python quality and GUI tests run in CI on Windows, Linux, and macOS. See the
+[changelog](CHANGELOG.md) for release notes.
 
 The workflow is:
 
@@ -61,16 +58,15 @@ verify it as described below, then extract it and run `SteamDealDashboard.exe`.
 See the [changelog](CHANGELOG.md) for release notes and the
 [releases page](https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases)
 for earlier versions.
-[v0.7.1](https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/tag/v0.7.1)
-fixes terminal control-sequence injection in CLI output.
+[v0.8.0](https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/tag/v0.8.0)
+adds cross-platform source support and improves scan resilience.
 Enter a Steam profile URL or identifier when prompted. The ZIP also contains
 the project license and third-party license notices and a CycloneDX SBOM
 listing the bundled CPython, Tcl/Tk, and Python packages with their versions.
 The SBOM is also available as a separate
 [release asset](https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/latest/download/SBOM.cdx.json).
-The source version's Windows packager reads the Tk patch version from Tcl
-package metadata without opening a window. It fails if the metadata is missing
-or ambiguous.
+The Windows packager reads the Tk patch version from Tcl package metadata
+without opening a window. It fails if the metadata is missing or ambiguous.
 
 The [latest release](https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/latest)
 also includes SHA-256 checksums for the ZIP and SBOM. The EXE is unsigned, so
