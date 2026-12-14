@@ -50,6 +50,9 @@ class DashboardGuiTests(unittest.TestCase):
             for item in self.window.tree.get_children()
         ]
 
+    @unittest.skipIf(
+        sys.platform == "darwin", "Tk package metadata is used for Windows releases"
+    )
     def test_tk_package_metadata_matches_running_tk_patch_version(self) -> None:
         import tkinter
 
@@ -57,6 +60,17 @@ class DashboardGuiTests(unittest.TestCase):
             _tk_patch_version(tkinter.Tcl()),
             str(self.window.tk.call("set", "tk_patchLevel")),
         )
+
+    def test_destroy_cancels_pending_scrollbar_update(self) -> None:
+        window = PriceDashboard(self.window.csv_path)
+        try:
+            window._schedule_horizontal_scrollbar_update()  # pyright: ignore[reportPrivateUsage]
+            pending = window.horizontal_update_id
+            self.assertIsNotNone(pending)
+            self.assertIn(pending, window.tk.call("after", "info"))
+        finally:
+            window.destroy()
+        self.assertNotIn(pending, window.tk.call("after", "info"))
 
     def test_dropdown_popups_and_scrollbars_use_dark_colors(self) -> None:
         style = ttk.Style(self.window)

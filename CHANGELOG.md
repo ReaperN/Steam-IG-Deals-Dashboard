@@ -15,6 +15,7 @@ Planned for 0.8.0; release is pending CI validation.
   redirect queries.
 - Deduplicate wishlist entries by Steam App ID instead of game title.
 - Record the full Tk patch version in release SBOMs.
+- Cancel pending dashboard scrollbar updates when the window closes.
 
 ### Changed
 
@@ -24,6 +25,8 @@ Planned for 0.8.0; release is pending CI validation.
   version metadata for Windows release SBOMs without opening a window.
 - Update pip in CI and release environments before installing and auditing
   dependencies.
+- Use Python-level pytest output capture to avoid intermittent Windows Tk
+  initialization errors with file-descriptor capture.
 
 ### Security
 

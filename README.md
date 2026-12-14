@@ -375,7 +375,9 @@ requirement. On Python 3.10, skip `pip_audit`; CI runs the audit with Python 3.1
 
 The opt-in dashboard integration tests use real Tkinter widgets and temporary,
 synthetic CSV data. They are skipped in the regular local test run and included
-in the CI matrix and Windows release checks. Run them on Windows with:
+in the CI matrix and Windows release checks. Pytest uses Python-level output
+capture to avoid intermittent Tk initialization failures with file-descriptor
+capture on Windows; native output remains visible. Run them on Windows with:
 
 ```powershell
 $env:DASHBOARD_GUI_TESTS = "1"

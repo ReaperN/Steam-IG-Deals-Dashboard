@@ -444,7 +444,7 @@ class PriceDashboard(tk.Tk):
         self.tree.grid(row=0, column=0, sticky="nsew")
         vertical.grid(row=0, column=1, sticky="ns")
         self.tree.bind("<Configure>", self._schedule_horizontal_scrollbar_update)
-        self.after_idle(self._update_horizontal_scrollbar)
+        self._schedule_horizontal_scrollbar_update()
 
         self.status_label = tk.Label(
             content,
@@ -616,6 +616,12 @@ class PriceDashboard(tk.Tk):
             self.horizontal_update_id = self.after_idle(
                 self._update_horizontal_scrollbar
             )
+
+    def destroy(self) -> None:
+        if self.horizontal_update_id is not None:
+            self.after_cancel(self.horizontal_update_id)
+            self.horizontal_update_id = None
+        super().destroy()
 
     def _update_horizontal_scrollbar(self) -> None:
         self.horizontal_update_id = None
