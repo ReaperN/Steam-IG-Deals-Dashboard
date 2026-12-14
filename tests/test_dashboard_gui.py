@@ -19,6 +19,7 @@ from dashboard import (
     TEXT,
     PriceDashboard,
 )
+from scripts.package_release import _tk_patch_version  # pyright: ignore[reportPrivateUsage]
 
 
 @unittest.skipUnless(
@@ -48,6 +49,14 @@ class DashboardGuiTests(unittest.TestCase):
             str(self.window.tree.set(item, "Game Name"))
             for item in self.window.tree.get_children()
         ]
+
+    def test_tk_package_metadata_matches_running_tk_patch_version(self) -> None:
+        import tkinter
+
+        self.assertEqual(
+            _tk_patch_version(tkinter.Tcl()),
+            str(self.window.tk.call("set", "tk_patchLevel")),
+        )
 
     def test_dropdown_popups_and_scrollbars_use_dark_colors(self) -> None:
         style = ttk.Style(self.window)
@@ -107,8 +116,9 @@ class DashboardGuiTests(unittest.TestCase):
         first, _last = self.window.tk.call(self.window.tree, "yview")
         self.assertGreater(float(first), 0)
 
-    @unittest.skipUnless(sys.platform == "win32", "Windows DWM is required")
     def test_windows_titlebar_uses_dark_mode(self) -> None:
+        if sys.platform != "win32":
+            self.skipTest("Windows DWM is required")
         get_parent = ctypes.WinDLL("user32").GetParent
         get_parent.argtypes = [wintypes.HWND]
         get_parent.restype = wintypes.HWND

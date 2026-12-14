@@ -72,13 +72,48 @@ class InstantGamingMatchingTests(unittest.TestCase):
         offer = get_offer("Hades", session)
         self.assertEqual((offer.price, offer.availability), ("1€", "Unknown"))
 
-    def test_product_page_failure_is_not_reported_as_missing(self) -> None:
-        session = Mock()
-        session.get.side_effect = [
-            Mock(status_code=200, text=result("Hades (Steam)", "/hades-steam/", "1€")),
+    def test_product_page_network_failures_preserve_price(self) -> None:
+        for failure in (
             Mock(status_code=429),
-        ]
-        with self.assertRaisesRegex(requests.HTTPError, "429"):
+            Mock(status_code=500),
+            requests.Timeout("timed out"),
+            requests.ConnectionError("connection failed"),
+        ):
+            with self.subTest(failure=failure):
+                session = Mock()
+                session.get.side_effect = [
+                    Mock(
+                        status_code=200,
+                        text=result("Hades (Steam)", "/hades-steam/", "1€"),
+                    ),
+                    failure,
+                ]
+                offer = get_offer("Hades", session)
+                self.assertEqual((offer.price, offer.availability), ("1€", "Unknown"))
+
+    def test_product_page_security_errors_still_abort(self) -> None:
+        for failure in (
+            ValueError("untrusted URL"),
+            ValueError("HTTP response exceeded the size limit"),
+            requests.TooManyRedirects("too many redirects"),
+            requests.exceptions.SSLError("certificate verify failed"),
+        ):
+            with self.subTest(failure=failure):
+                session = Mock()
+                session.get.side_effect = [
+                    Mock(
+                        status_code=200,
+                        text=result("Hades (Steam)", "/hades-steam/", "1€"),
+                    ),
+                    failure,
+                ]
+                with self.assertRaises(type(failure)):
+                    get_offer("Hades", session)
+
+    def test_search_network_failures_still_abort(self) -> None:
+        session = Mock()
+        session.get.side_effect = requests.Timeout("timed out")
+        with self.assertRaises(requests.Timeout):
             get_offer("Hades", session)
 
     def test_offer_rejects_external_product_links(self) -> None:
@@ -413,6 +448,28 @@ class InstantGamingMatchingTests(unittest.TestCase):
             ),
             (1, 1, 1, 0),
         )
+
+
+class ProductStreamTests(unittest.TestCase):
+    def test_broken_product_stream_preserves_price_and_closes_response(self) -> None:
+        for error in (
+            requests.exceptions.ChunkedEncodingError("incomplete body"),
+            requests.exceptions.ContentDecodingError("invalid encoding"),
+        ):
+            with self.subTest(error=error):
+                search = result("Hades (Steam)", "/hades-steam/", "1€")
+                search_response = Mock(status_code=200, headers={}, encoding="utf-8")
+                search_response.iter_content.return_value = [search.encode("utf-8")]
+                product_response = Mock(status_code=200, headers={}, encoding="utf-8")
+                product_response.iter_content.side_effect = error
+                session = Mock()
+                session.get.side_effect = [search_response, product_response]
+
+                with patch("pricing.time.sleep"):
+                    offer = get_offer("Hades", session)
+
+                self.assertEqual((offer.price, offer.availability), ("1€", "Unknown"))
+                product_response.close.assert_called_once_with()
 
 
 class PriceParsingTests(unittest.TestCase):

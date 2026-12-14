@@ -5,6 +5,30 @@ and uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+Planned for 0.8.0; release is pending CI validation.
+
+### Fixed
+
+- Preserve the matching price and warn when the product availability request
+  fails with an HTTP, network, or response decoding error; TLS errors abort.
+- Preserve required request parameters across redirects, rejecting conflicting
+  redirect queries.
+- Deduplicate wishlist entries by Steam App ID instead of game title.
+- Record the full Tk patch version in release SBOMs.
+
+### Changed
+
+- Configure Python quality and GUI tests on Windows, Linux, and macOS, and gate
+  Windows releases on their own GUI tests.
+- Keep the CLI usable without Tkinter in `--no-gui` mode and collect Tk package
+  version metadata for Windows release SBOMs without opening a window.
+- Update pip in CI and release environments before installing and auditing
+  dependencies.
+
+### Security
+
+- Escape bidirectional formatting controls in external CLI text.
+
 ## [0.7.1] - 2026-12-14
 
 ### Security in 0.7.1

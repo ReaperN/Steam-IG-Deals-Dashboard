@@ -6,10 +6,16 @@
 [![Latest Release](https://img.shields.io/github/v/release/ReaperN/Steam-IG-Deals-Dashboard)](https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/latest)
 [![License](https://img.shields.io/github/license/ReaperN/Steam-IG-Deals-Dashboard)](LICENSE)
 
-A Windows tool that reads a public Steam wishlist, searches Instant Gaming for
-matching **Steam key offers**, and displays price comparisons in a desktop
-dashboard. Use it to find potentially cheaper offers and explore your results
-without manually checking every game.
+A cross-platform Python tool that reads a public Steam wishlist, searches Instant
+Gaming for matching **Steam key offers**, and displays price comparisons in a
+desktop dashboard. Use it to find potentially cheaper offers and explore your
+results without manually checking every game.
+
+The source changes planned for 0.8.0 are described in the
+[unreleased changelog](CHANGELOG.md#unreleased). They have been tested on
+Windows and Linux; macOS CI validation is pending. The latest published Windows
+release may not yet include these changes; see the
+[latest release notes](https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/latest).
 
 The workflow is:
 
@@ -37,12 +43,14 @@ The workflow is:
 ## Requirements
 
 - Python 3.10 or later when running from source
+- Windows, Linux, or macOS; the dashboard requires Tkinter and a graphical display
 - A public Steam wishlist
 - An internet connection for wishlist and price requests
 
 The Windows EXE does not require Python to be installed, but still needs an
-internet connection. Source installations use `requests`, `urllib3`, and `rich`; no
-Steam API key is required.
+internet connection. Source installations use `requests`, `urllib3`, and `rich`;
+no Steam API key is required. The CLI's `--no-gui` mode does not require Tkinter
+or a graphical display.
 
 ## Installation and Usage
 
@@ -60,6 +68,9 @@ the project license and third-party license notices and a CycloneDX SBOM
 listing the bundled CPython, Tcl/Tk, and Python packages with their versions.
 The SBOM is also available as a separate
 [release asset](https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/latest/download/SBOM.cdx.json).
+The source version's Windows packager reads the Tk patch version from Tcl
+package metadata without opening a window. It fails if the metadata is missing
+or ambiguous.
 
 The [latest release](https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/latest)
 also includes SHA-256 checksums for the ZIP and SBOM. The EXE is unsigned, so
@@ -138,6 +149,26 @@ Neither option modifies your PowerShell profile or virtual environment. The
 prototype registers a completer for `python` in that terminal, which can
 replace another Python completer there.
 
+### Run from source on Linux or macOS
+
+Install Python 3.10 or later. To use the dashboard, install a Python build with
+Tkinter and use a graphical session; on Debian or Ubuntu, the `python3-tk`
+package provides Tkinter for the distribution's Python. Tkinter is not needed
+for `--no-gui`.
+
+From the project directory:
+
+```sh
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e .
+python main.py --profile-url "NAME"
+# On a server without a graphical session:
+python main.py --profile-url "NAME" --no-gui
+```
+
+Native release archives are currently available only for Windows.
+
 ### Command-line options
 
 These options also work with the EXE when launched from PowerShell.
@@ -191,11 +222,15 @@ such offers yourself before buying.
 Neither website provides these interfaces as stable, versioned public APIs.
 Changes to their endpoints or search results may require updates. If no
 matching Steam offer with a price is found, the CSV contains `Not found`.
-HTTP errors or unexpected currencies abort the run rather than being reported
-as missing offers or producing an incorrect comparison. If availability cannot
-be determined, it is shown as `Unknown` and a warning is printed. The comparison
-uses the selected Steam region; different purchase regions, activation
-restrictions, and additional Instant Gaming fees are not considered.
+Search HTTP errors or unexpected currencies abort the run rather than being
+reported as missing offers or producing an incorrect comparison. If a product
+page returns an HTTP error, has a network or response decoding failure, or lacks
+recognizable availability, its price is retained, availability is shown as
+`Unknown`, and a warning is printed. TLS errors abort the scan. Redirects that
+specify a query must preserve the original request parameters; otherwise the
+scan aborts. The comparison uses the selected Steam region; different purchase
+regions, activation restrictions, and additional Instant Gaming fees are not
+considered.
 External HTTP response bodies are streamed and limited to 10 MiB each; an
 oversized response aborts the run instead of being parsed.
 Press `Ctrl+C` during a scan to cancel it. An interruption before the export
@@ -332,21 +367,29 @@ python -m pytest --cov=src --cov=scripts --cov-report=term-missing --cov-fail-un
 
 The regular tests use mocks and do not require a Steam profile or access to
 SteamWishlistCalculator.com or Instant Gaming. CI checks Python 3.10 and 3.13
-and audits the installed runtime, development, and build dependencies for
-known vulnerabilities. The full test run includes a coverage report and a 75%
-minimum. Run `python -m pytest tests\test_dashboard.py` to run a single test file
-without the coverage requirement. On Python 3.10, skip `pip_audit`; CI runs the
-audit with Python 3.13.
+on Windows, Linux, and macOS, and audits the installed dependencies for known
+vulnerabilities after updating pip. Linux GUI tests run under Xvfb. The full
+test run includes a coverage report and a 75% minimum. Run
+`python -m pytest -k dashboard` to select dashboard tests without the coverage
+requirement. On Python 3.10, skip `pip_audit`; CI runs the audit with Python 3.13.
 
 The opt-in dashboard integration tests use real Tkinter widgets and temporary,
-synthetic CSV data. They are skipped in the regular test run. Run them locally
-with:
+synthetic CSV data. They are skipped in the regular local test run and included
+in the CI matrix and Windows release checks. Run them on Windows with:
 
 ```powershell
 $env:DASHBOARD_GUI_TESTS = "1"
 python -m pytest tests\test_dashboard_gui.py
 Remove-Item Env:\DASHBOARD_GUI_TESTS
 ```
+
+On Linux or macOS, run the tests in a graphical session:
+
+```sh
+DASHBOARD_GUI_TESTS=1 python -m pytest tests/test_dashboard_gui.py
+```
+
+Linux can use `xvfb-run -a` for a virtual display.
 
 After the workflow is present on the default branch, **Dashboard GUI tests**
 can be started manually in GitHub Actions. It is separate from the regular CI

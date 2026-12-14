@@ -1,13 +1,14 @@
 """CSV serialization for Steam and Instant Gaming price comparisons."""
 
 import csv
+import re
 import sys
 import tempfile
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import TypeAlias
 
-from pricing import parse_price
+from pricing import PRICE_NUMBER_PATTERN, parse_price, parse_price_number
 
 CsvRow: TypeAlias = Mapping[str, str] | tuple[str, ...]
 
@@ -27,6 +28,48 @@ FIELDNAMES = [
 ]
 
 FORMULA_PREFIXES = ("=", "+", "-", "@")
+
+
+def _read_csv_with_encoding(path: Path, encoding: str) -> list[dict[str, str]]:
+    with path.open("r", encoding=encoding, newline="") as handle:
+        reader = csv.DictReader(handle)
+        missing = set(FIELDNAMES) - set(reader.fieldnames or ())
+        if missing:
+            raise ValueError(
+                f"CSV is missing required columns: {', '.join(sorted(missing))}"
+            )
+        rows: list[dict[str, str]] = []
+        for row in reader:
+            cleaned_row: dict[str, str] = {}
+            for key, value in row.items():
+                if key is None:
+                    continue
+                cleaned_row[key] = value.strip() if isinstance(value, str) else ""
+            rows.append(cleaned_row)
+        return rows
+
+
+def read_csv(path: Path) -> list[dict[str, str]]:
+    """Read CSV rows, trying common Windows and UTF-8 encodings."""
+    for encoding in ("utf-8-sig", "cp1252"):
+        try:
+            return _read_csv_with_encoding(path, encoding)
+        except UnicodeDecodeError:
+            continue
+    return _read_csv_with_encoding(path, "latin-1")
+
+
+def parse_number(value: str) -> float | None:
+    """Parse localized currency or percentage text into a numeric value."""
+    value = value.strip().replace("\xa0", "").replace(" ", "")
+    if value.casefold() in {"free", "freetoplay", "kostenlos"}:
+        return 0.0
+    if not value:
+        return None
+    match = re.search(rf"-?{PRICE_NUMBER_PATTERN}", value)
+    if match is None:
+        return None
+    return parse_price_number(match.group())
 
 
 def default_csv_path() -> Path:

@@ -194,7 +194,7 @@ class WishlistApiTests(unittest.TestCase):
                 ):
                     extract_wishlist_rows(wishlist_url_for_profile("76561198012345678"))
 
-    def test_rejects_invalid_json_and_deduplicates_game_titles(self) -> None:
+    def test_rejects_invalid_json_and_deduplicates_appids(self) -> None:
         self.session.get.return_value = make_response(200, "{invalid")
         with (
             patch("wishlist.requests.Session", return_value=self.session),
@@ -205,9 +205,13 @@ class WishlistApiTests(unittest.TestCase):
         self.session.get.return_value = make_response(
             200,
             payload=[
+                {"appid": 1, "storeItem": {"name": "Duplicate"}},
+                {"appid": 1, "storeItem": {"name": "Duplicate"}},
+                {"appid": 2, "storeItem": {"name": "Duplicate"}},
+                {"appid": 3, "storeItem": {"name": " "}},
+                {"appid": 4},
                 {"storeItem": {"name": "Duplicate"}},
                 {"storeItem": {"name": "Duplicate"}},
-                {"storeItem": {"name": " "}},
             ],
         )
         with patch("wishlist.requests.Session", return_value=self.session):
@@ -221,7 +225,27 @@ class WishlistApiTests(unittest.TestCase):
                     "Original Steam Price": "",
                 },
                 {
+                    "Game Name": "Duplicate",
+                    "Steam Price": "",
+                    "Original Steam Price": "",
+                },
+                {
                     "Game Name": "Game Unlisted On Steam",
+                    "Steam Price": "",
+                    "Original Steam Price": "",
+                },
+                {
+                    "Game Name": "Game Unlisted On Steam",
+                    "Steam Price": "",
+                    "Original Steam Price": "",
+                },
+                {
+                    "Game Name": "Duplicate",
+                    "Steam Price": "",
+                    "Original Steam Price": "",
+                },
+                {
+                    "Game Name": "Duplicate",
                     "Steam Price": "",
                     "Original Steam Price": "",
                 },

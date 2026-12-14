@@ -125,6 +125,26 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _tk_patch_version(tcl: tkinter.Tk) -> str:
+    """Find the single compatible Tk patch version in Tcl package metadata."""
+    if not tcl.eval("package unknown"):
+        raise RuntimeError("Tcl has no package discovery handler for Tk.")
+    base_version = str(tkinter.TkVersion)
+    tcl.eval(f"{{*}}[package unknown] Tk {base_version}")
+    versions = [
+        version
+        for version in tcl.eval("package versions Tk").split()
+        if version.startswith(
+            (f"{base_version}.", f"{base_version}a", f"{base_version}b")
+        )
+    ]
+    if len(versions) != 1:
+        raise RuntimeError(
+            "Cannot determine a unique Tk patch version from Tcl package metadata."
+        )
+    return versions[0]
+
+
 def _create_sbom(
     distributions: list[importlib.metadata.Distribution],
 ) -> bytes:
@@ -133,11 +153,13 @@ def _create_sbom(
     project_version = importlib.metadata.version(project_name)
     project_purl = _package_url(project_name, project_version)
     python_version = ".".join(str(part) for part in sys.version_info[:3])
-    tcl_version = tkinter.Tcl().eval("info patchlevel")
+    tcl = tkinter.Tcl()
+    tcl_version = tcl.eval("info patchlevel")
+    tk_version = _tk_patch_version(tcl)
     runtime_components = [
         _generic_component("CPython", python_version),
         _generic_component("Tcl", tcl_version),
-        _generic_component("Tk", str(tkinter.TkVersion)),
+        _generic_component("Tk", tk_version),
     ]
     components = runtime_components
     for distribution in sorted(

@@ -2,7 +2,7 @@
 
 from collections.abc import Iterable, Mapping
 from typing import Protocol
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import parse_qs, urljoin, urlsplit
 
 import requests
 
@@ -137,6 +137,15 @@ def get_limited_response(
             raise requests.TooManyRedirects("Too many HTTP redirects.")
 
         current_url = urljoin(current_url, location)
-        current_params = None
+        redirect_query = urlsplit(current_url).query
+        if params and redirect_query:
+            query_values = parse_qs(redirect_query, keep_blank_values=True)
+            if any(
+                query_values.get(key) != [str(value)] for key, value in params.items()
+            ):
+                raise ValueError("HTTP redirect changed or omitted request parameters.")
+            current_params = None
+        else:
+            current_params = params
 
     raise requests.TooManyRedirects("Too many HTTP redirects.")

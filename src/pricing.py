@@ -371,20 +371,26 @@ def get_offer(
     if parsed_url.scheme != "https" or parsed_url.netloc != "www.instant-gaming.com":
         raise ValueError("Instant Gaming search returned an invalid product URL.")
     time.sleep(INSTANT_GAMING_REQUEST_DELAY_SECONDS)
-    response, response_text = get_limited_response(
-        session,
-        url,
-        params={},
-        headers=HEADERS,
-        timeout=20,
-        allowed_hosts=frozenset({"www.instant-gaming.com", "instant-gaming.com"}),
-    )
-    if response.status_code != 200:
-        response.close()
-        raise requests.HTTPError(
-            f"Instant Gaming product page returned HTTP {response.status_code} "
-            f"for {game!r}."
+    try:
+        response, response_text = get_limited_response(
+            session,
+            url,
+            params={},
+            headers=HEADERS,
+            timeout=20,
+            allowed_hosts=frozenset({"www.instant-gaming.com", "instant-gaming.com"}),
         )
+    except requests.exceptions.SSLError:
+        raise
+    except (
+        requests.Timeout,
+        requests.ConnectionError,
+        requests.exceptions.ChunkedEncodingError,
+        requests.exceptions.ContentDecodingError,
+    ):
+        return InstantGamingOffer(price, "Unknown")
+    if response.status_code != 200:
+        return InstantGamingOffer(price, "Unknown")
     parser = _AvailabilityParser()
     parser.feed(response_text)
     parser.close()
