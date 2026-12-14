@@ -12,9 +12,9 @@ desktop dashboard. Use it to find potentially cheaper offers and explore your
 results without manually checking every game.
 
 The source changes planned for 0.8.0 are described in the
-[unreleased changelog](CHANGELOG.md#unreleased). They have been tested on
-Windows and Linux; macOS CI validation is pending. The latest published Windows
-release may not yet include these changes; see the
+[unreleased changelog](CHANGELOG.md#unreleased). Python quality and GUI tests
+run in CI on Windows, Linux, and macOS. The latest published Windows release
+may not yet include these changes; see the
 [latest release notes](https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/latest).
 
 The workflow is:

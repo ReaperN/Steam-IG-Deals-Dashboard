@@ -5,7 +5,7 @@ and uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-Planned for 0.8.0; release is pending CI validation.
+Planned for 0.8.0; not yet released.
 
 ### Fixed
 
