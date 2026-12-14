@@ -31,15 +31,15 @@ python -m pytest --cov=src --cov=scripts --cov-report=term-missing --cov-fail-un
 ```
 
 The regular tests use mocks and do not require a Steam profile or network
-access. CI runs on Windows with Python 3.10 and 3.13; the dependency audit runs
-on Python 3.13.
+access. CI runs on Windows, Linux, and macOS with Python 3.10 and 3.13; the
+dependency audit runs on Python 3.13.
 Skip `pip_audit` when running these commands with Python 3.10.
 The full test run reports coverage and requires at least 75%. To run a single
 test file without that requirement, use `python -m pytest tests\test_dashboard.py`.
 The opt-in tests using real Tkinter widgets are documented in the
-[README](README.md#development-and-quality-checks). They are excluded from
-regular CI; a separate workflow can be started manually from the Actions tab
-after it is available on the default branch.
+[README](README.md#development-and-quality-checks). They run in the CI matrix
+and Windows release checks; a separate workflow can also be started manually
+from the Actions tab.
 
 ## Changes and Pull Requests
 
