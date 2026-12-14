@@ -69,8 +69,16 @@ def _console(*, stderr: bool = False) -> Console:
     )
 
 
+def _terminal_text(value: str) -> str:
+    """Make C0, DEL, and C1 control characters visible instead of executing them."""
+    return "".join(
+        f"\\x{ord(char):02x}" if ord(char) < 32 or 127 <= ord(char) <= 159 else char
+        for char in value
+    )
+
+
 def _print_error(message: str, *, style: str = "red") -> None:
-    _console(stderr=True).print(message, style=style, soft_wrap=True)
+    _console(stderr=True).print(_terminal_text(message), style=style, soft_wrap=True)
 
 
 def _wait_for_error_acknowledgement() -> None:
@@ -146,7 +154,7 @@ def scrape_prices(
             game = row["Game Name"]
             steam_price = row["Steam Price"]
             original_steam_price = row["Original Steam Price"]
-            progress.update(task, description=game, refresh=True)
+            progress.update(task, description=_terminal_text(game), refresh=True)
             offer = get_offer(
                 game,
                 session=http_session,
@@ -158,6 +166,7 @@ def scrape_prices(
                 if offer.price
                 else f"{game}: ❌ Not found"
             )
+            detail = _terminal_text(detail)
             progress.update(task, advance=1)
             if interactive:
                 console.print(
@@ -207,7 +216,9 @@ def scrape_prices(
     saved_path = write_prices_to_csv(
         results, output_path, currency=currency, country_code=country_code
     )
-    console.print(f"💾 CSV saved to: {saved_path}", style="bold green")
+    console.print(
+        f"💾 CSV saved to: {_terminal_text(str(saved_path))}", style="bold green"
+    )
     return saved_path
 
 
@@ -250,21 +261,23 @@ def show_cli_summary(csv_path: Path) -> None:
         table.add_column("Saved %", justify="right", style="green", no_wrap=True)
         for percentage, store, row in deals[:10]:
             table.add_row(
-                Text(row["Game Name"]),
-                Text(row["Steam Price"]),
-                Text(row["Instant Gaming Price"]),
+                Text(_terminal_text(row["Game Name"])),
+                Text(_terminal_text(row["Steam Price"])),
+                Text(_terminal_text(row["Instant Gaming Price"])),
                 store,
                 Text(
-                    row["Steam Savings"]
-                    if store == "Steam"
-                    else row["Instant Gaming Savings"]
+                    _terminal_text(
+                        row["Steam Savings"]
+                        if store == "Steam"
+                        else row["Instant Gaming Savings"]
+                    )
                 ),
                 f"{percentage:.1f}%",
             )
         console.print(table)
     else:
         console.print("No positive discounts with available prices found.", style="dim")
-    console.print(f"CSV: {csv_path}")
+    console.print(f"CSV: {_terminal_text(str(csv_path))}")
 
 
 def _warn_if_search_markup_may_have_changed(

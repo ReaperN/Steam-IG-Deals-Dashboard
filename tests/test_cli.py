@@ -20,6 +20,92 @@ from pricing import InstantGamingOffer, SearchHtmlInspection
 
 
 class CliTests(unittest.TestCase):
+    def test_external_title_cannot_inject_terminal_controls_during_scan(self) -> None:
+        title = "Hades 🎮 \x1b]52;c;aGVsbG8=\x07\x9b2J\nSpoof"
+        rows = [{"Game Name": title, "Steam Price": "20€", "Original Steam Price": ""}]
+        for interactive in (False, True):
+            with (
+                self.subTest(interactive=interactive),
+                tempfile.TemporaryDirectory() as d,
+            ):
+                output, errors = io.StringIO(), io.StringIO()
+                console = Console(
+                    file=output,
+                    force_terminal=interactive,
+                    width=200,
+                    legacy_windows=False,
+                    markup=False,
+                    highlight=False,
+                )
+                error_console = Console(file=errors, width=200)
+                with (
+                    patch.object(
+                        cli,
+                        "_console",
+                        side_effect=lambda *, stderr=False: (
+                            error_console if stderr else console
+                        ),
+                    ),
+                    patch.object(cli, "extract_wishlist_rows", return_value=rows),
+                    patch.object(
+                        cli,
+                        "get_offer",
+                        return_value=InstantGamingOffer("15€", "Unknown"),
+                    ) as get_offer,
+                    patch.object(cli.time, "sleep"),
+                ):
+                    path = Path(d) / "prices.csv"
+                    cli.scrape_prices("example", path)
+                get_offer.assert_called_once()
+                self.assertEqual(get_offer.call_args.args[0], title)
+                with path.open(encoding="utf-8-sig", newline="") as handle:
+                    self.assertEqual(next(csv.DictReader(handle))["Game Name"], title)
+                for stream in (output.getvalue(), errors.getvalue()):
+                    self.assertNotIn("\x1b]52;", stream)
+                    self.assertNotIn("\x07", stream)
+                    self.assertNotIn("\x9b", stream)
+                    self.assertIn("Hades 🎮", stream)
+                    self.assertIn(r"\x1b]52;c;aGVsbG8=\x07\x9b2J\x0aSpoof", stream)
+
+    def test_cli_summary_escapes_control_sequences_from_csv(self) -> None:
+        title = "Game \x1b]52;c;aGVsbG8=\x07"
+        output = io.StringIO()
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "prices.csv"
+            csv_export.write_prices_to_csv(
+                [(title, "10€", "15€", "20€", "In stock")], path
+            )
+            with path.open(encoding="utf-8-sig", newline="") as handle:
+                row = next(csv.DictReader(handle))
+            for field in ("Steam Price", "Instant Gaming Price", "Steam Savings"):
+                row[field] += " \x1b]52;c;aGVsbG8=\x07"
+            with path.open("w", encoding="utf-8-sig", newline="") as handle:
+                writer = csv.DictWriter(handle, fieldnames=list(row))
+                writer.writeheader()
+                writer.writerow(row)
+            with patch.object(
+                cli, "_console", return_value=Console(file=output, width=250)
+            ):
+                cli.show_cli_summary(path)
+        self.assertNotIn("\x1b]52;", output.getvalue())
+        self.assertNotIn("\x07", output.getvalue())
+        self.assertEqual(output.getvalue().count(r"\x1b]52;c;aGVsbG8=\x07"), 4)
+
+    def test_cli_error_escapes_external_control_characters(self) -> None:
+        errors = io.StringIO()
+        controls = "".join(map(chr, [*range(32), *range(127, 160)]))
+        escaped = "".join(f"\\x{ord(char):02x}" for char in controls)
+        with (
+            patch.object(
+                cli, "scrape_prices", side_effect=ValueError(f"Bad 🎮 {controls} café")
+            ),
+            patch.object(cli.sys, "stderr", errors),
+            self.assertRaises(SystemExit),
+        ):
+            cli.main(["--profile-url", "example"])
+        self.assertNotIn("\x1b", errors.getvalue())
+        self.assertIn(f"Bad 🎮 {escaped} café", errors.getvalue())
+
     def test_scan_progress_in_redirected_output_counts_completed_games(self) -> None:
         rows = [
             {"Game Name": game, "Steam Price": "20€", "Original Steam Price": ""}
