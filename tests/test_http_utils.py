@@ -138,9 +138,74 @@ class HttpResponseReadingTests(unittest.TestCase):
         self.assertEqual(session.get.call_count, 2)
         self.assertFalse(session.get.call_args_list[0].kwargs["allow_redirects"])
         self.assertTrue(session.get.call_args_list[1].kwargs["stream"])
-        self.assertIsNone(session.get.call_args_list[1].kwargs["params"])
+        self.assertEqual(session.get.call_args_list[1].kwargs["params"], {"q": "value"})
         redirect.close.assert_called_once_with()
         final.close.assert_called_once_with()
+
+    def test_redirect_query_must_preserve_required_parameters(self) -> None:
+        params = {"q": "Game & More", "currency": "USD", "type[]": "Steam"}
+        for location, accepted in (
+            ("/next?q=Game+%26+More&currency=USD&type%5B%5D=Steam&extra=1", True),
+            ("/next?q=Game+%26+More&currency=CAD&type%5B%5D=Steam", False),
+            ("/next?q=Game+%26+More&currency=USD", False),
+            ("/next?q=Game+%26+More&currency=USD&currency=CAD&type%5B%5D=Steam", False),
+        ):
+            with self.subTest(location=location):
+                redirect = Mock(
+                    status_code=302, headers={"Location": location}, encoding="utf-8"
+                )
+                redirect.iter_content.return_value = [b""]
+                final = Mock(status_code=200, headers={}, encoding="utf-8")
+                final.iter_content.return_value = [b"ok"]
+                session = Mock()
+                session.get.side_effect = [redirect, final]
+                if accepted:
+                    _, body = get_limited_response(
+                        session,
+                        "https://service.test/start",
+                        params=params,
+                        headers={},
+                        timeout=10,
+                        allowed_hosts=frozenset({"service.test"}),
+                    )
+                    self.assertEqual(body, "ok")
+                    self.assertIsNone(session.get.call_args.kwargs["params"])
+                else:
+                    with self.assertRaisesRegex(ValueError, "request parameters"):
+                        get_limited_response(
+                            session,
+                            "https://service.test/start",
+                            params=params,
+                            headers={},
+                            timeout=10,
+                            allowed_hosts=frozenset({"service.test"}),
+                        )
+                    session.get.assert_called_once()
+
+    def test_required_parameters_survive_a_redirect_chain(self) -> None:
+        first = Mock(
+            status_code=302,
+            headers={"Location": "/next?q=value&extra=1"},
+            encoding="utf-8",
+        )
+        second = Mock(status_code=302, headers={"Location": "/final"}, encoding="utf-8")
+        final = Mock(status_code=200, headers={}, encoding="utf-8")
+        for response in (first, second, final):
+            response.iter_content.return_value = [b""]
+        session = Mock()
+        session.get.side_effect = [first, second, final]
+
+        get_limited_response(
+            session,
+            "https://service.test/start",
+            params={"q": "value"},
+            headers={},
+            timeout=10,
+            allowed_hosts=frozenset({"service.test"}),
+        )
+
+        self.assertIsNone(session.get.call_args_list[1].kwargs["params"])
+        self.assertEqual(session.get.call_args_list[2].kwargs["params"], {"q": "value"})
 
     def test_rejects_redirects_to_untrusted_hosts(self) -> None:
         redirect = Mock()

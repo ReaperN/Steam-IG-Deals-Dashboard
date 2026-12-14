@@ -26,8 +26,7 @@ from rich.progress import (
 from rich.table import Table
 from rich.text import Text
 
-from csv_export import default_csv_path, write_prices_to_csv
-from dashboard import launch_dashboard, parse_number, read_csv
+from csv_export import default_csv_path, parse_number, read_csv, write_prices_to_csv
 from pricing import (
     CURRENCY_SYMBOLS,
     INSTANT_GAMING_REQUEST_DELAY_SECONDS,
@@ -42,6 +41,28 @@ from wishlist import COUNTRY_CODE, extract_wishlist_rows, wishlist_url_for_profi
 def default_output_path() -> Path:
     """Return the shared default CSV path."""
     return default_csv_path()
+
+
+def launch_dashboard(csv_path: Path) -> None:
+    """Load Tk only when the dashboard is requested."""
+    try:
+        from tkinter import TclError
+
+        from dashboard import launch_dashboard as open_dashboard
+    except ImportError as exc:
+        if exc.name not in {"tkinter", "_tkinter"}:
+            raise
+        raise RuntimeError(
+            "The dashboard requires a Python installation with Tkinter. "
+            "Use --no-gui to run without it."
+        ) from exc
+    try:
+        open_dashboard(csv_path)
+    except TclError as exc:
+        raise RuntimeError(
+            "The dashboard could not start. Check the graphical display "
+            "or use --no-gui."
+        ) from exc
 
 
 DEFAULT_OUTPUT_PATH = default_output_path()
@@ -70,11 +91,19 @@ def _console(*, stderr: bool = False) -> Console:
 
 
 def _terminal_text(value: str) -> str:
-    """Make C0, DEL, and C1 control characters visible instead of executing them."""
-    return "".join(
-        f"\\x{ord(char):02x}" if ord(char) < 32 or 127 <= ord(char) <= 159 else char
-        for char in value
-    )
+    """Make terminal and bidirectional controls visible in external text."""
+    result: list[str] = []
+    for char in value:
+        code = ord(char)
+        if code < 32 or 127 <= code <= 159:
+            result.append(f"\\x{code:02x}")
+        elif code in (0x061C, 0x200E, 0x200F) or (
+            0x202A <= code <= 0x202E or 0x2066 <= code <= 0x2069
+        ):
+            result.append(f"\\u{code:04x}")
+        else:
+            result.append(char)
+    return "".join(result)
 
 
 def _print_error(message: str, *, style: str = "red") -> None:
@@ -424,6 +453,8 @@ def _run(argv: list[str] | None = None) -> None:
         )
         if args.no_gui:
             show_cli_summary(output_path)
+        else:
+            launch_dashboard(output_path)
     except ScrapeCancelled as exc:
         _print_error(
             f"⚠️ Scan cancelled: {exc}. No CSV was written or replaced.",
@@ -433,6 +464,8 @@ def _run(argv: list[str] | None = None) -> None:
     except requests.RequestException as exc:
         if isinstance(exc, requests.HTTPError) and exc.response is not None:
             message = f"HTTP {exc.response.status_code}"
+        elif isinstance(exc, requests.exceptions.SSLError):
+            message = "TLS connection or certificate error"
         elif isinstance(exc, requests.Timeout):
             message = "request timed out"
         elif isinstance(exc, requests.ConnectionError):
@@ -450,9 +483,6 @@ def _run(argv: list[str] | None = None) -> None:
     ) as exc:
         _print_error(f"❌ Run failed: {exc}")
         raise SystemExit(1) from exc
-
-    if not args.no_gui:
-        launch_dashboard(output_path)
 
 
 if __name__ == "__main__":

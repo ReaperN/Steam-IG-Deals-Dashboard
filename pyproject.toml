@@ -33,7 +33,7 @@ steam-deal-dashboard = "dashboard:main"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-q"
+addopts = "-q --capture=sys"
 pythonpath = [".", "src"]
 
 [tool.setuptools]

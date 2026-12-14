@@ -2,13 +2,17 @@
 
 import csv
 import io
+import os
 import re
+import subprocess
+import sys
 import tempfile
+import tkinter
 import traceback
 import unittest
 from collections.abc import Callable
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 import requests
 from rich.console import Console
@@ -20,6 +24,66 @@ from pricing import InstantGamingOffer, SearchHtmlInspection
 
 
 class CliTests(unittest.TestCase):
+    def test_cli_can_scan_and_summarize_without_tkinter(self) -> None:
+        code = """
+import builtins
+import sys
+from unittest.mock import patch
+sys.path.insert(0, sys.argv[1])
+original_import = builtins.__import__
+def import_without_tk(name, *args, **kwargs):
+    if name == 'tkinter' or name == '_tkinter' or name.startswith('tkinter.'):
+        raise ModuleNotFoundError('Tk is unavailable', name=name)
+    return original_import(name, *args, **kwargs)
+builtins.__import__ = import_without_tk
+import cli
+from pricing import InstantGamingOffer
+rows = [{'Game Name': 'Example', 'Steam Price': 'Free', 'Original Steam Price': ''}]
+with (
+    patch.object(cli, 'extract_wishlist_rows', return_value=rows),
+    patch.object(cli, 'get_offer', return_value=InstantGamingOffer(None, 'Not found')),
+    patch.object(cli.time, 'sleep'),
+):
+    cli.main(['--profile-url', 'example', '--output', sys.argv[2], *sys.argv[3:]])
+"""
+        source = str(Path(__file__).resolve().parents[1] / "src")
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "prices.csv")
+            for arguments, expected_code in ((["--no-gui"], 0), ([], 1)):
+                with self.subTest(arguments=arguments):
+                    completed = subprocess.run(
+                        [sys.executable, "-c", code, source, path, *arguments],
+                        capture_output=True,
+                        text=True,
+                        encoding="utf-8",
+                        env={**os.environ, "PYTHONUTF8": "1"},
+                        check=False,
+                    )
+                    self.assertEqual(
+                        completed.returncode, expected_code, completed.stderr
+                    )
+                    if arguments:
+                        self.assertIn("1 games scanned", completed.stdout)
+                    else:
+                        self.assertIn(
+                            "requires a Python installation with Tkinter",
+                            completed.stderr,
+                        )
+
+    def test_dashboard_display_failure_has_actionable_error(self) -> None:
+        with (
+            patch.object(cli, "scrape_prices", return_value=Path("prices.csv")),
+            patch.object(
+                dashboard, "PriceDashboard", side_effect=tkinter.TclError("no display")
+            ),
+            patch.object(cli.sys, "stderr", new=io.StringIO()) as errors,
+            self.assertRaises(SystemExit) as failure,
+        ):
+            cli.main(["--profile-url", "example"])
+        self.assertEqual(failure.exception.code, 1)
+        self.assertIn("graphical display", errors.getvalue())
+        self.assertIn("--no-gui", errors.getvalue())
+
     def test_external_title_cannot_inject_terminal_controls_during_scan(self) -> None:
         title = "Hades 🎮 \x1b]52;c;aGVsbG8=\x07\x9b2J\nSpoof"
         rows = [{"Game Name": title, "Steam Price": "20€", "Original Steam Price": ""}]
@@ -105,6 +169,46 @@ class CliTests(unittest.TestCase):
             cli.main(["--profile-url", "example"])
         self.assertNotIn("\x1b", errors.getvalue())
         self.assertIn(f"Bad 🎮 {escaped} café", errors.getvalue())
+
+    def test_terminal_escapes_bidi_controls_without_changing_normal_unicode(
+        self,
+    ) -> None:
+        controls = "".join(
+            map(
+                chr,
+                (
+                    0x061C,
+                    0x200E,
+                    0x200F,
+                    *range(0x202A, 0x202F),
+                    *range(0x2066, 0x206A),
+                ),
+            )
+        )
+        escaped = "".join(f"\\u{ord(char):04x}" for char in controls)
+        title = f"עברית 👩\u200d💻 {controls} café"
+        rows = [{"Game Name": title, "Steam Price": "20€", "Original Steam Price": ""}]
+        output = io.StringIO()
+        errors = io.StringIO()
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.object(cli, "extract_wishlist_rows", return_value=rows),
+            patch.object(
+                cli, "get_offer", return_value=InstantGamingOffer("15€", "Unknown")
+            ),
+            patch.object(cli.time, "sleep"),
+            patch.object(cli.sys, "stdout", output),
+            patch.object(cli.sys, "stderr", errors),
+        ):
+            path = Path(directory) / "prices.csv"
+            cli.scrape_prices("example", path)
+            with path.open(encoding="utf-8-sig", newline="") as handle:
+                self.assertEqual(next(csv.DictReader(handle))["Game Name"], title)
+
+        for text in (output.getvalue(), errors.getvalue()):
+            self.assertIn(f"עברית 👩\u200d💻 {escaped} café", text)
+            for char in controls:
+                self.assertNotIn(char, text)
 
     def test_scan_progress_in_redirected_output_counts_completed_games(self) -> None:
         rows = [
@@ -224,6 +328,61 @@ class CliTests(unittest.TestCase):
         self.assertNotIn("Could not determine", output.getvalue())
         self.assertIn("100%", output.getvalue())
         self.assertIn("CSV saved", output.getvalue())
+
+    def test_product_page_failure_warns_and_exports_all_prices(self) -> None:
+        def response(status: int, text: str) -> Mock:
+            mocked = Mock(status_code=status, headers={}, encoding="utf-8")
+            mocked.iter_content.return_value = [text.encode("utf-8")]
+            return mocked
+
+        rows = [
+            {"Game Name": game, "Steam Price": "20€", "Original Steam Price": ""}
+            for game in ("First", "Second")
+        ]
+        session = Mock()
+        session.get.side_effect = [
+            response(
+                200,
+                '<article class="item"><a href="/first-steam/"></a>'
+                '<span class="title">First (Steam)</span>'
+                '<div class="price">15€</div></article>',
+            ),
+            response(429, "rate limited"),
+            response(
+                200,
+                '<article class="item"><a href="/second-steam/"></a>'
+                '<span class="title">Second (Steam)</span>'
+                '<div class="price">10€</div></article>',
+            ),
+            response(
+                200,
+                '<meta itemprop="availability" content="https://schema.org/InStock">',
+            ),
+        ]
+        session_context = MagicMock()
+        session_context.__enter__.return_value = session
+        errors = io.StringIO()
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.object(cli, "extract_wishlist_rows", return_value=rows),
+            patch.object(cli.requests, "Session", return_value=session_context),
+            patch.object(cli.time, "sleep"),
+            patch.object(cli.sys, "stderr", errors),
+        ):
+            path = Path(directory) / "prices.csv"
+            cli.scrape_prices("example", path)
+            with path.open(encoding="utf-8-sig", newline="") as handle:
+                exported = list(csv.DictReader(handle))
+
+        self.assertEqual(len(exported), 2)
+        self.assertEqual(exported[0]["Instant Gaming Price"], "15€")
+        self.assertEqual(exported[0]["Instant Gaming Availability"], "Unknown")
+        self.assertEqual(exported[1]["Instant Gaming Price"], "10€")
+        self.assertEqual(exported[1]["Instant Gaming Availability"], "In stock")
+        self.assertIn(
+            "Could not determine Instant Gaming availability for First",
+            errors.getvalue(),
+        )
 
     def test_summary_ranks_best_shop_percentage_and_excludes_unavailable_ig(
         self,
@@ -796,6 +955,10 @@ class CliTests(unittest.TestCase):
                 "HTTP 403",
             ),
             (requests.Timeout(f"Timed out: {url}"), "request timed out"),
+            (
+                requests.exceptions.SSLError(f"TLS failed: {url}"),
+                "TLS connection or certificate error",
+            ),
             (
                 requests.ConnectionError(f"Connection failed: {url}"),
                 "connection failed",

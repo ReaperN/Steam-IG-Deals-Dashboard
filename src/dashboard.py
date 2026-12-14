@@ -3,7 +3,6 @@
 import csv
 import ctypes
 import logging
-import re
 import sys
 import tkinter as tk
 from collections.abc import Mapping, Sequence
@@ -12,8 +11,8 @@ from pathlib import Path
 from tkinter import filedialog, font, messagebox, ttk
 from typing import ClassVar, Protocol, cast
 
-from csv_export import FIELDNAMES, default_csv_path
-from pricing import PRICE_NUMBER_PATTERN, parse_price_number
+from csv_export import FIELDNAMES as FIELDNAMES
+from csv_export import default_csv_path, parse_number, read_csv
 
 DEFAULT_CSV = default_csv_path()
 
@@ -82,35 +81,6 @@ class ScrollableTree(Protocol):
     def xview(self, *args: str) -> None: ...
 
 
-def _read_csv_with_encoding(path: Path, encoding: str) -> list[dict[str, str]]:
-    with path.open("r", encoding=encoding, newline="") as handle:
-        reader = csv.DictReader(handle)
-        missing = set(FIELDNAMES) - set(reader.fieldnames or ())
-        if missing:
-            raise ValueError(
-                f"CSV is missing required columns: {', '.join(sorted(missing))}"
-            )
-        rows: list[dict[str, str]] = []
-        for row in reader:
-            cleaned_row: dict[str, str] = {}
-            for key, value in row.items():
-                if key is None:
-                    continue
-                cleaned_row[key] = value.strip() if isinstance(value, str) else ""
-            rows.append(cleaned_row)
-        return rows
-
-
-def read_csv(path: Path) -> list[dict[str, str]]:
-    """Read CSV rows, trying common Windows and UTF-8 encodings."""
-    for encoding in ("utf-8-sig", "cp1252"):
-        try:
-            return _read_csv_with_encoding(path, encoding)
-        except UnicodeDecodeError:
-            continue
-    return _read_csv_with_encoding(path, "latin-1")
-
-
 def normalize(value: str | None) -> str:
     """Replace missing or whitespace-only cell values with a display dash."""
     if value is None:
@@ -119,19 +89,6 @@ def normalize(value: str | None) -> str:
     if not value:
         return "—"
     return value
-
-
-def parse_number(value: str) -> float | None:
-    """Parse localized currency or percentage text into a numeric value."""
-    value = value.strip().replace("\xa0", "").replace(" ", "")
-    if value.casefold() in {"free", "freetoplay", "kostenlos"}:
-        return 0.0
-    if not value:
-        return None
-    match = re.search(rf"-?{PRICE_NUMBER_PATTERN}", value)
-    if match is None:
-        return None
-    return parse_price_number(match.group())
 
 
 def comparison_display(
@@ -487,7 +444,7 @@ class PriceDashboard(tk.Tk):
         self.tree.grid(row=0, column=0, sticky="nsew")
         vertical.grid(row=0, column=1, sticky="ns")
         self.tree.bind("<Configure>", self._schedule_horizontal_scrollbar_update)
-        self.after_idle(self._update_horizontal_scrollbar)
+        self._schedule_horizontal_scrollbar_update()
 
         self.status_label = tk.Label(
             content,
@@ -660,6 +617,12 @@ class PriceDashboard(tk.Tk):
                 self._update_horizontal_scrollbar
             )
 
+    def destroy(self) -> None:
+        if self.horizontal_update_id is not None:
+            self.after_cancel(self.horizontal_update_id)
+            self.horizontal_update_id = None
+        super().destroy()
+
     def _update_horizontal_scrollbar(self) -> None:
         self.horizontal_update_id = None
         available_width = self.tree.winfo_width()
@@ -728,7 +691,7 @@ def _should_detach_console() -> bool:
 
 def _detach_console() -> None:
     """Detach a packaged Windows launch from its console after the GUI appears."""
-    if not _should_detach_console():
+    if sys.platform != "win32" or not _should_detach_console():
         return
 
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)

@@ -655,7 +655,7 @@ class DashboardTests(unittest.TestCase):
 
         with (
             patch.object(dashboard, "_should_detach_console", return_value=False),
-            patch.object(dashboard.ctypes, "WinDLL") as load_library,
+            patch.object(dashboard.ctypes, "WinDLL", create=True) as load_library,
         ):
             dashboard._detach_console()  # pyright: ignore[reportPrivateUsage]
         load_library.assert_not_called()
@@ -664,8 +664,11 @@ class DashboardTests(unittest.TestCase):
         kernel32 = Mock()
         kernel32.GetConsoleWindow.return_value = 0
         with (
+            patch.object(dashboard.sys, "platform", "win32"),
             patch.object(dashboard, "_should_detach_console", return_value=True),
-            patch.object(dashboard.ctypes, "WinDLL", return_value=kernel32),
+            patch.object(
+                dashboard.ctypes, "WinDLL", return_value=kernel32, create=True
+            ),
         ):
             dashboard._detach_console()  # pyright: ignore[reportPrivateUsage]
         kernel32.FreeConsole.assert_not_called()
@@ -699,7 +702,7 @@ class DashboardTests(unittest.TestCase):
             patch.object(dashboard.sys, "platform", "win32"),
             patch.object(dashboard, "PriceDashboard") as dashboard_class,
             patch.object(
-                dashboard.ctypes, "WinDLL", return_value=kernel32
+                dashboard.ctypes, "WinDLL", return_value=kernel32, create=True
             ) as load_library,
         ):
             kernel32.GetConsoleWindow.return_value = 1

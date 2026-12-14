@@ -136,7 +136,7 @@ def _rows_from_api_payload(payload: object) -> list[dict[str, str]]:
         raise TypeError("The wishlist API returned an invalid data format.")
 
     rows: list[dict[str, str]] = []
-    seen_titles: set[str] = set()
+    seen_appids: set[int] = set()
     for raw_item in cast(list[object], payload):
         if not isinstance(raw_item, dict):
             raise TypeError("The wishlist API returned an invalid item.")
@@ -177,15 +177,19 @@ def _rows_from_api_payload(payload: object) -> list[dict[str, str]]:
             raw_original_price.strip() if isinstance(raw_original_price, str) else ""
         )
 
-        if title not in seen_titles:
-            rows.append(
-                {
-                    "Game Name": title,
-                    "Steam Price": steam_price,
-                    "Original Steam Price": original_price,
-                }
-            )
-            seen_titles.add(title)
+        appid = item.get("appid")
+        if isinstance(appid, int) and not isinstance(appid, bool) and appid > 0:
+            if appid in seen_appids:
+                continue
+            seen_appids.add(appid)
+
+        rows.append(
+            {
+                "Game Name": title,
+                "Steam Price": steam_price,
+                "Original Steam Price": original_price,
+            }
+        )
 
     return rows
 

@@ -13,6 +13,32 @@ from scripts import package_release
 
 
 class ReleasePackagingTests(unittest.TestCase):
+    def test_tk_patch_version_rejects_missing_or_ambiguous_metadata(self) -> None:
+        tcl = MagicMock()
+        tcl.eval.side_effect = [
+            "package-handler",
+            "",
+            "",
+            "package-handler",
+            "",
+            "8.6.15 8.6.16",
+        ]
+        with patch.object(package_release.tkinter, "TkVersion", 8.6):
+            for _ in range(2):
+                with self.assertRaisesRegex(RuntimeError, "unique Tk patch version"):
+                    package_release._tk_patch_version(tcl)  # pyright: ignore[reportPrivateUsage]
+
+    def test_release_build_waits_for_gui_checks(self) -> None:
+        workflow = (
+            Path(__file__).resolve().parents[1]
+            / ".github"
+            / "workflows"
+            / "release.yml"
+        ).read_text(encoding="utf-8")
+        checks = workflow.split("  build:", 1)[0]
+        self.assertIn('DASHBOARD_GUI_TESTS: "1"', checks)
+        self.assertIn("needs: checks", workflow)
+
     def test_release_workflow_attests_and_optionally_scans_assets(self) -> None:
         workflow = (
             Path(__file__).resolve().parents[1]
@@ -135,6 +161,10 @@ class ReleasePackagingTests(unittest.TestCase):
                 patch.object(package_release, "PROJECT_ROOT", root),
                 patch.object(package_release.sys, "base_prefix", str(python_root)),
                 patch.object(package_release.tkinter, "Tcl") as tcl,
+                patch.object(package_release.tkinter, "Tk") as tk,
+                patch.object(
+                    package_release, "_tk_patch_version", return_value="8.6.16"
+                ),
                 patch.object(
                     package_release, "_download", side_effect=[b"python", b"tcl"]
                 ),
@@ -150,6 +180,7 @@ class ReleasePackagingTests(unittest.TestCase):
                 tcl.return_value.eval.return_value = "8.6.15"
                 package_release.package_release(executable, output, analysis)
 
+            tk.assert_not_called()
             asset = output / package_release.ASSET_NAME
             sbom_path = output / package_release.SBOM_NAME
             sbom = json.loads(sbom_path.read_text(encoding="utf-8"))
@@ -171,7 +202,7 @@ class ReleasePackagingTests(unittest.TestCase):
                         str(part) for part in package_release.sys.version_info[:3]
                     ),
                     "Tcl": "8.6.15",
-                    "Tk": str(package_release.tkinter.TkVersion),
+                    "Tk": "8.6.16",
                     "example": "1.0",
                 },
             )
@@ -261,6 +292,9 @@ class ReleasePackagingTests(unittest.TestCase):
                 patch.object(package_release, "PROJECT_ROOT", root),
                 patch.object(package_release.sys, "base_prefix", str(python_root)),
                 patch.object(package_release.tkinter, "Tcl") as tcl,
+                patch.object(
+                    package_release, "_tk_patch_version", return_value="8.6.16"
+                ),
                 patch.object(package_release, "_download", return_value=b"license"),
                 patch.object(
                     package_release.importlib.metadata,
