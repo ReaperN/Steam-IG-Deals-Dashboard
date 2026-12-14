@@ -13,6 +13,44 @@ from csv_export import FIELDNAMES, write_prices_to_csv
 
 
 class DashboardTests(unittest.TestCase):
+    def test_dark_titlebar_uses_legacy_attribute_when_needed(self) -> None:
+        user32 = Mock()
+        user32.GetParent.return_value = 123
+        dwm = Mock()
+        dwm.DwmSetWindowAttribute.side_effect = [-1, 0]
+        with (
+            patch.object(dashboard.sys, "platform", "win32"),
+            patch.object(
+                dashboard.ctypes,
+                "WinDLL",
+                side_effect=[user32, dwm],
+                create=True,
+            ),
+        ):
+            dashboard._set_dark_titlebar(456)  # pyright: ignore[reportPrivateUsage]
+        self.assertEqual(
+            [call.args[1] for call in dwm.DwmSetWindowAttribute.call_args_list],
+            [20, 19],
+        )
+
+    def test_dark_titlebar_reports_unsupported_windows(self) -> None:
+        user32 = Mock()
+        user32.GetParent.return_value = 123
+        dwm = Mock()
+        dwm.DwmSetWindowAttribute.return_value = -1
+        with (
+            patch.object(dashboard.sys, "platform", "win32"),
+            patch.object(
+                dashboard.ctypes,
+                "WinDLL",
+                side_effect=[user32, dwm],
+                create=True,
+            ),
+            self.assertLogs("dashboard", level="WARNING") as logs,
+        ):
+            dashboard._set_dark_titlebar(456)  # pyright: ignore[reportPrivateUsage]
+        self.assertIn("could not enable", logs.output[0])
+
     def test_normalize_handles_missing_blank_and_regular_values(self) -> None:
         self.assertEqual(dashboard.normalize(None), "—")
         self.assertEqual(dashboard.normalize("  "), "—")
@@ -208,6 +246,7 @@ class DashboardTests(unittest.TestCase):
             ("All games", "", ["Cheaper", "Higher", "Missing"]),
             ("IG cheaper", "", ["Cheaper"]),
             ("IG price available", "", ["Cheaper", "Higher"]),
+            ("Steam cheaper", "", ["Higher"]),
             ("All games", "high", ["Higher"]),
         ):
             with self.subTest(selected=selected, query=query):
@@ -222,6 +261,54 @@ class DashboardTests(unittest.TestCase):
                 window.tree.get_children.return_value = ()
                 window.status_label = Mock()
                 window.csv_path = path
+
+                dashboard.PriceDashboard._render_table(window)  # pyright: ignore[reportPrivateUsage]
+
+                self.assertEqual(
+                    [
+                        call.kwargs["values"][0]
+                        for call in window.tree.insert.call_args_list
+                    ],
+                    expected,
+                )
+
+    def test_steam_cheaper_filter_requires_comparable_in_stock_prices(self) -> None:
+        rows = [
+            {
+                "Game Name": name,
+                "Steam Price": steam,
+                "Instant Gaming Price": ig,
+                "Instant Gaming Availability": availability,
+            }
+            for name, steam, ig, availability in (
+                ("Steam deal", "19,99€", "25€", "In stock"),
+                ("Free deal", "Free", "5€", "In stock"),
+                ("IG deal", "25€", "20€", "In stock"),
+                ("Equal", "20€", "20€", "In stock"),
+                ("Missing IG", "20€", "Not found", "In stock"),
+                ("Missing Steam", "", "25€", "In stock"),
+                ("Out of stock", "20€", "25€", "Out of stock"),
+                ("Unknown", "20€", "25€", "Unknown"),
+            )
+        ]
+        for query, expected in (
+            ("", ["Steam deal", "Free deal"]),
+            ("FREE", ["Free deal"]),
+        ):
+            with self.subTest(query=query):
+                window = Mock(spec=dashboard.PriceDashboard)
+                window.rows = rows
+                window.search_var = Mock()
+                window.search_var.get.return_value = query
+                window.filter_var = Mock()
+                window.filter_var.get.return_value = "Steam cheaper"
+                window.sort_column = "Steam Price"
+                window.sort_reverse = True
+                window.numeric_columns = dashboard.PriceDashboard.numeric_columns
+                window.tree = Mock()
+                window.tree.get_children.return_value = ()
+                window.status_label = Mock()
+                window.csv_path = Path("prices.csv")
 
                 dashboard.PriceDashboard._render_table(window)  # pyright: ignore[reportPrivateUsage]
 

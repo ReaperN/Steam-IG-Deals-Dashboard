@@ -1,6 +1,7 @@
 """Command-line workflow for scraping and exporting Steam wishlist prices."""
 
 import argparse
+import csv
 import io
 import os
 import re
@@ -11,9 +12,22 @@ from pathlib import Path
 from typing import cast
 
 import requests
+from rich.console import Console
+from rich.progress import (
+    BarColumn,
+    MofNCompleteColumn,
+    Progress,
+    SpinnerColumn,
+    TaskProgressColumn,
+    TextColumn,
+    TimeElapsedColumn,
+    TimeRemainingColumn,
+)
+from rich.table import Table
+from rich.text import Text
 
 from csv_export import default_csv_path, write_prices_to_csv
-from dashboard import launch_dashboard
+from dashboard import launch_dashboard, parse_number, read_csv
 from pricing import (
     CURRENCY_SYMBOLS,
     INSTANT_GAMING_REQUEST_DELAY_SECONDS,
@@ -45,6 +59,18 @@ class CliArguments(argparse.Namespace):
     country: str = COUNTRY_CODE
     currency: str = "EUR"
     no_gui: bool = False
+
+
+def _console(*, stderr: bool = False) -> Console:
+    return Console(
+        file=sys.stderr if stderr else sys.stdout,
+        markup=False,
+        highlight=False,
+    )
+
+
+def _print_error(message: str, *, style: str = "red") -> None:
+    _console(stderr=True).print(message, style=style, soft_wrap=True)
 
 
 def _wait_for_error_acknowledgement() -> None:
@@ -87,33 +113,79 @@ def scrape_prices(
         parse_price(row["Steam Price"], currency, country_code=country_code)
         parse_price(row["Original Steam Price"], currency, country_code=country_code)
 
-    print(f"📋 Scanning {len(wishlist_rows)} games from the Steam wishlist...")
+    console = _console()
+    interactive = console.is_terminal and not console.is_dumb_terminal
+    console.print(
+        f"📋 Scanning {len(wishlist_rows)} games from the Steam wishlist...",
+        style="bold cyan",
+    )
+    started_at = time.monotonic()
     results: list[tuple[str, str, str, str, str]] = []
     inspections: list[SearchHtmlInspection] = []
-    with requests.Session() as session:
+    with (
+        requests.Session() as session,
+        Progress(
+            SpinnerColumn(),
+            TextColumn("{task.description}", markup=False),
+            BarColumn(),
+            MofNCompleteColumn(),
+            TaskProgressColumn(),
+            TimeElapsedColumn(),
+            TimeRemainingColumn(),
+            console=console,
+            disable=not interactive,
+            redirect_stdout=False,
+            redirect_stderr=False,
+        ) as progress,
+    ):
         http_session = cast(HttpSession, session)
-        for row in wishlist_rows:
+        task = progress.add_task("Scanning wishlist", total=len(wishlist_rows))
+        for index, row in enumerate(wishlist_rows, start=1):
             if cancellation_requested():
                 raise ScrapeCancelled("The wishlist scan was cancelled.")
             game = row["Game Name"]
             steam_price = row["Steam Price"]
             original_steam_price = row["Original Steam Price"]
+            progress.update(task, description=game, refresh=True)
             offer = get_offer(
                 game,
                 session=http_session,
                 currency=currency,
                 inspection_callback=inspections.append,
             )
-            if offer.price:
-                print(f"{game}: {offer.price} ({offer.availability})")
-                if offer.availability == "Unknown":
-                    print(
-                        "⚠️ Could not determine Instant Gaming availability "
-                        f"for {game}.",
-                        file=sys.stderr,
-                    )
+            detail = (
+                f"{game}: {offer.price} ({offer.availability})"
+                if offer.price
+                else f"{game}: ❌ Not found"
+            )
+            progress.update(task, advance=1)
+            if interactive:
+                console.print(
+                    detail,
+                    style=(
+                        "green"
+                        if offer.availability == "In stock"
+                        else "yellow"
+                        if offer.price
+                        else "dim"
+                    ),
+                )
             else:
-                print(f"{game}: ❌ Not found")
+                percent = index * 100 // len(wishlist_rows)
+                elapsed = int(time.monotonic() - started_at)
+                console.print(
+                    f"{index}/{len(wishlist_rows)} games | {percent}% | "
+                    f"{elapsed}s | {detail}",
+                    soft_wrap=True,
+                )
+            if offer.price and offer.availability == "Unknown":
+                # Preserve stderr and suspend the live display while printing there.
+                progress.stop()
+                _print_error(
+                    f"⚠️ Could not determine Instant Gaming availability for {game}.",
+                    style="yellow",
+                )
+                progress.start()
             results.append(
                 (
                     game,
@@ -135,8 +207,64 @@ def scrape_prices(
     saved_path = write_prices_to_csv(
         results, output_path, currency=currency, country_code=country_code
     )
-    print(f"💾 CSV saved to: {saved_path}")
+    console.print(f"💾 CSV saved to: {saved_path}", style="bold green")
     return saved_path
+
+
+def show_cli_summary(csv_path: Path) -> None:
+    """Rank games by their best available Steam or Instant Gaming discount."""
+    rows = read_csv(csv_path)
+    deals: list[tuple[float, str, dict[str, str]]] = []
+    for row in rows:
+        steam_discount = parse_number(row["Steam Savings %"])
+        ig_discount = (
+            parse_number(row["Instant Gaming Savings %"])
+            if row["Instant Gaming Availability"].strip() == "In stock"
+            else None
+        )
+        candidates = [
+            (percentage, store)
+            for percentage, store in (
+                (steam_discount, "Steam"),
+                (ig_discount, "Instant Gaming"),
+            )
+            if percentage is not None and percentage > 0
+        ]
+        if candidates:
+            percentage, store = max(candidates, key=lambda candidate: candidate[0])
+            deals.append((percentage, store, row))
+    deals.sort(key=lambda deal: (-deal[0], deal[2]["Game Name"].casefold()))
+
+    console = _console()
+    console.print(
+        f"{len(rows)} games scanned · {len(deals)} games with a discount",
+        style="bold cyan",
+    )
+    if deals:
+        table = Table(title="Top 10 discounts · best of Steam and Instant Gaming")
+        table.add_column("Game", overflow="fold")
+        table.add_column("Steam", justify="right", no_wrap=True)
+        table.add_column("IG", justify="right", no_wrap=True)
+        table.add_column("Best at")
+        table.add_column("Saved", justify="right", no_wrap=True)
+        table.add_column("Saved %", justify="right", style="green", no_wrap=True)
+        for percentage, store, row in deals[:10]:
+            table.add_row(
+                Text(row["Game Name"]),
+                Text(row["Steam Price"]),
+                Text(row["Instant Gaming Price"]),
+                store,
+                Text(
+                    row["Steam Savings"]
+                    if store == "Steam"
+                    else row["Instant Gaming Savings"]
+                ),
+                f"{percentage:.1f}%",
+            )
+        console.print(table)
+    else:
+        console.print("No positive discounts with available prices found.", style="dim")
+    console.print(f"CSV: {csv_path}")
 
 
 def _warn_if_search_markup_may_have_changed(
@@ -150,10 +278,10 @@ def _warn_if_search_markup_may_have_changed(
             inspection.result_blocks == 0 for inspection in inspections
         )
         if missing_result_blocks / len(inspections) >= warning_fraction:
-            print(
+            _print_error(
                 "⚠️ Most Instant Gaming searches had no recognizable product cards. "
                 "The search page markup may have changed.",
-                file=sys.stderr,
+                style="yellow",
             )
             return
 
@@ -164,10 +292,10 @@ def _warn_if_search_markup_may_have_changed(
             for inspection in inspections
         )
         if missing_titles / result_blocks >= warning_fraction:
-            print(
+            _print_error(
                 "⚠️ Most Instant Gaming product cards had no recognizable title. "
                 "The search page markup may have changed.",
-                file=sys.stderr,
+                style="yellow",
             )
             return
 
@@ -180,10 +308,10 @@ def _warn_if_search_markup_may_have_changed(
         / len(title_matches)
         >= warning_fraction
     ):
-        print(
+        _print_error(
             "⚠️ Most matching Instant Gaming products had no recognizable price "
             "element. The search page markup may have changed.",
-            file=sys.stderr,
+            style="yellow",
         )
         return
 
@@ -196,11 +324,11 @@ def _warn_if_search_markup_may_have_changed(
         / len(products_with_price_elements)
         >= warning_fraction
     ):
-        print(
+        _print_error(
             "⚠️ Most matching Instant Gaming products had price elements but no "
             "parseable prices. Offers may be unavailable or the price format may "
             "have changed.",
-            file=sys.stderr,
+            style="yellow",
         )
 
 
@@ -215,9 +343,9 @@ def main(argv: list[str] | None = None) -> None:
     try:
         _run(argv)
     except KeyboardInterrupt:
-        print(
+        _print_error(
             "⚠️ Interrupted. The CSV may already have been saved.",
-            file=sys.stderr,
+            style="yellow",
         )
         _wait_for_error_acknowledgement()
         raise SystemExit(130)
@@ -259,7 +387,7 @@ def _run(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--no-gui",
         action="store_true",
-        help="Save the CSV without opening the dashboard.",
+        help="Save the CSV and show the top 10 discounts instead of the dashboard.",
     )
     args = parser.parse_args(argv, namespace=CliArguments())
     if not re.fullmatch(r"[A-Z]{2}", args.country):
@@ -281,9 +409,12 @@ def _run(argv: list[str] | None = None) -> None:
             country_code=args.country,
             currency=args.currency,
         )
+        if args.no_gui:
+            show_cli_summary(output_path)
     except ScrapeCancelled as exc:
-        print(
-            f"⚠️ Scan cancelled: {exc}. No CSV was written or replaced.", file=sys.stderr
+        _print_error(
+            f"⚠️ Scan cancelled: {exc}. No CSV was written or replaced.",
+            style="yellow",
         )
         raise SystemExit(130)
     except requests.RequestException as exc:
@@ -295,15 +426,16 @@ def _run(argv: list[str] | None = None) -> None:
             message = "connection failed"
         else:
             message = "request failed"
-        print(f"❌ Run failed: network error ({message}).", file=sys.stderr)
+        _print_error(f"❌ Run failed: network error ({message}).")
         raise SystemExit(1) from None
     except (
         OSError,
+        csv.Error,
         RuntimeError,
         TypeError,
         ValueError,
     ) as exc:
-        print(f"❌ Run failed: {exc}", file=sys.stderr)
+        _print_error(f"❌ Run failed: {exc}")
         raise SystemExit(1) from exc
 
     if not args.no_gui:

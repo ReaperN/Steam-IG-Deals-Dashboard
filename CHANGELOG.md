@@ -5,6 +5,26 @@ and uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-14
+
+### Changed in 0.7.0
+
+- Raise minimum runtime, build, and development dependency versions to the
+  versions used in the current development environment.
+- Apply the dark dashboard theme to dropdown lists, scrollbars, and the
+  Windows title bar when supported.
+
+### Added in 0.7.0
+
+- Use Rich for CLI scan progress with a spinner, game counts, percentage,
+  elapsed time, and estimated time remaining; redirected output uses
+  ordinary status lines.
+- Show the top 10 discounts with `--no-gui`, choosing the higher available
+  Steam or Instant Gaming savings percentage for each game.
+- Add a `Steam cheaper` dashboard filter for available, comparable offers.
+- Add small, standard, and large dashboard text sizes with matching row
+  heights and spacing, keeping the existing sizes as the default.
+
 ## [0.6.3] - 2026-12-13
 
 ### Security in 0.6.3
@@ -136,7 +156,8 @@ and uses [Semantic Versioning](https://semver.org/).
 
 - Initial Windows release with a standalone EXE and license notices.
 
-[Unreleased]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/compare/v0.6.3...HEAD
+[Unreleased]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/tag/v0.7.0
 [0.6.3]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/tag/v0.6.3
 [0.6.2]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/tag/v0.6.2
 [0.6.1]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/tag/v0.6.1

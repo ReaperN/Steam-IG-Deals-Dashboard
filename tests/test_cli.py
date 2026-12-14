@@ -2,6 +2,7 @@
 
 import csv
 import io
+import re
 import tempfile
 import traceback
 import unittest
@@ -10,6 +11,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 import requests
+from rich.console import Console
 
 import cli
 import csv_export
@@ -18,6 +20,209 @@ from pricing import InstantGamingOffer, SearchHtmlInspection
 
 
 class CliTests(unittest.TestCase):
+    def test_scan_progress_in_redirected_output_counts_completed_games(self) -> None:
+        rows = [
+            {"Game Name": game, "Steam Price": "20€", "Original Steam Price": ""}
+            for game in ("First", "Second")
+        ]
+        output = io.StringIO()
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.object(cli, "extract_wishlist_rows", return_value=rows),
+            patch.object(
+                cli,
+                "get_offer",
+                side_effect=[
+                    InstantGamingOffer("15€", "In stock"),
+                    InstantGamingOffer(None, "Not found"),
+                ],
+            ),
+            patch.object(cli.time, "sleep"),
+            patch.object(cli.time, "monotonic", side_effect=[10, 12, 15]),
+            patch.object(cli.sys, "stdout", output),
+        ):
+            cli.scrape_prices("example", Path(directory) / "prices.csv")
+
+        text = output.getvalue()
+        self.assertIn("1/2 games | 50% | 2s | First: 15€ (In stock)", text)
+        self.assertIn("2/2 games | 100% | 5s | Second: ❌ Not found", text)
+        self.assertNotIn("\r", text)
+        self.assertNotIn("[####################]", text)
+
+    def test_terminal_scan_progress_reaches_full_bar_before_export_message(
+        self,
+    ) -> None:
+        output = io.StringIO()
+        rows = [
+            {"Game Name": "Example", "Steam Price": "20€", "Original Steam Price": ""}
+        ]
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.object(
+                cli,
+                "_console",
+                return_value=Console(
+                    file=output, force_terminal=True, width=120, legacy_windows=False
+                ),
+            ),
+            patch.object(cli, "extract_wishlist_rows", return_value=rows),
+            patch.object(
+                cli, "get_offer", return_value=InstantGamingOffer("15€", "In stock")
+            ),
+            patch.object(cli.time, "sleep"),
+        ):
+            cli.scrape_prices("example", Path(directory) / "prices.csv")
+        text = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", output.getvalue())
+        self.assertIn("0%", text)
+        self.assertIn("100%", text)
+        self.assertIn("1/1", text)
+        self.assertIn("Example: 15€ (In stock)", text)
+        self.assertLess(text.index("100%"), text.index("CSV saved"))
+        self.assertIn("\x1b[", output.getvalue())
+
+    def test_failed_terminal_scan_ends_progress_line_and_preserves_csv(self) -> None:
+        rows = [
+            {"Game Name": "Example", "Steam Price": "20€", "Original Steam Price": ""}
+        ]
+        output = io.StringIO()
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.object(
+                cli,
+                "_console",
+                return_value=Console(
+                    file=output, force_terminal=True, width=120, legacy_windows=False
+                ),
+            ),
+            patch.object(cli, "extract_wishlist_rows", return_value=rows),
+            patch.object(cli, "get_offer", side_effect=requests.ConnectionError),
+        ):
+            path = Path(directory) / "prices.csv"
+            path.write_text("existing\n", encoding="utf-8")
+            with self.assertRaises(requests.ConnectionError):
+                cli.scrape_prices("example", path)
+            self.assertEqual(path.read_text(encoding="utf-8"), "existing\n")
+        text = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", output.getvalue())
+        self.assertTrue(text.endswith("\n"))
+        self.assertNotIn("100%", output.getvalue())
+
+    def test_terminal_warning_stays_on_stderr_without_breaking_progress(self) -> None:
+        output = io.StringIO()
+        errors = io.StringIO()
+        rows = [
+            {"Game Name": "Example", "Steam Price": "20€", "Original Steam Price": ""}
+        ]
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.object(
+                cli,
+                "_console",
+                side_effect=[
+                    Console(
+                        file=output,
+                        force_terminal=True,
+                        width=120,
+                        legacy_windows=False,
+                    ),
+                    Console(file=errors, width=120),
+                ],
+            ),
+            patch.object(cli, "extract_wishlist_rows", return_value=rows),
+            patch.object(
+                cli, "get_offer", return_value=InstantGamingOffer("15€", "Unknown")
+            ),
+            patch.object(cli.time, "sleep"),
+        ):
+            cli.scrape_prices("example", Path(directory) / "prices.csv")
+        self.assertEqual(errors.getvalue().count("Could not determine"), 1)
+        self.assertNotIn("Could not determine", output.getvalue())
+        self.assertIn("100%", output.getvalue())
+        self.assertIn("CSV saved", output.getvalue())
+
+    def test_summary_ranks_best_shop_percentage_and_excludes_unavailable_ig(
+        self,
+    ) -> None:
+        output = io.StringIO()
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "prices.csv"
+            csv_export.write_prices_to_csv(
+                [
+                    ("Steam winner", "10€", "15€", "100€", "In stock"),
+                    ("IG winner", "90€", "20€", "100€", "In stock"),
+                    ("Steam only", "40€", "Not found", "100€", "Not found"),
+                    ("Out of stock", "50€", "1€", "100€", "Out of stock"),
+                    ("Unknown", "70€", "1€", "100€", "Unknown"),
+                    ("Equal", "80€", "80€", "100€", "In stock"),
+                    ("No discount", "100€", "100€", "100€", "In stock"),
+                    ("Zero baseline", "Free", "5€", "Free", "In stock"),
+                ],
+                path,
+            )
+            with patch.object(
+                cli, "_console", return_value=Console(file=output, width=150)
+            ):
+                cli.show_cli_summary(path)
+        text = output.getvalue()
+        self.assertIn("8 games scanned · 6 games with a discount", text)
+        self.assertLess(text.index("Steam winner"), text.index("IG winner"))
+        self.assertLess(text.index("IG winner"), text.index("Steam only"))
+        steam_line = next(line for line in text.splitlines() if "Steam winner" in line)
+        ig_line = next(line for line in text.splitlines() if "IG winner" in line)
+        self.assertIn("90.0%", steam_line)
+        self.assertIn("90.00€", steam_line)
+        self.assertIn("Steam", steam_line)
+        self.assertIn("80.0%", ig_line)
+        self.assertIn("80.00€", ig_line)
+        self.assertIn("Instant Gaming", ig_line)
+        for game, expected in (
+            ("Out of stock", "50.0%"),
+            ("Unknown", "30.0%"),
+            ("Equal", "20.0%"),
+        ):
+            line = next(line for line in text.splitlines() if game in line)
+            self.assertIn(expected, line)
+            self.assertIn("Steam", line)
+        self.assertNotIn("No discount", text)
+        self.assertNotIn("Zero baseline", text)
+        self.assertNotIn("\x1b", text)
+
+    def test_summary_limits_to_ten_games_and_preserves_literal_rich_markup(
+        self,
+    ) -> None:
+        output = io.StringIO()
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "prices.csv"
+            csv_export.write_prices_to_csv(
+                [
+                    (f"Game {index:02}", f"{index + 1}€", "Not found", "100€")
+                    for index in range(11)
+                ]
+                + [("[red]literal[/red]", "Free", "Not found", "100€")],
+                path,
+            )
+            with patch.object(
+                cli, "_console", return_value=Console(file=output, width=150)
+            ):
+                cli.show_cli_summary(path)
+        text = output.getvalue()
+        self.assertIn("12 games scanned · 12 games with a discount", text)
+        self.assertIn("[red]literal[/red]", text)
+        self.assertIn("100.0%", text)
+        self.assertIn("Game 08", text)
+        self.assertNotIn("Game 09", text)
+        self.assertNotIn("Game 10", text)
+
+    def test_summary_without_discounts_reports_empty_result_explicitly(self) -> None:
+        output = io.StringIO()
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "prices.csv"
+            csv_export.write_prices_to_csv([("Missing", "20€", "Not found", "")], path)
+            with patch.object(cli.sys, "stdout", output):
+                cli.show_cli_summary(path)
+        self.assertIn("1 games scanned · 0 games with a discount", output.getvalue())
+        self.assertIn("No positive discounts", output.getvalue())
+        self.assertNotIn("Top 10", output.getvalue())
+
     def test_cancellation_preserves_existing_csv(self) -> None:
         rows = [
             {"Game Name": "Example", "Steam Price": "20€", "Original Steam Price": ""}
@@ -129,6 +334,7 @@ class CliTests(unittest.TestCase):
         with (
             patch.object(cli, "scrape_prices", return_value=output_path) as scrape,
             patch.object(cli, "launch_dashboard") as launch_dashboard,
+            patch.object(cli, "show_cli_summary") as summary,
         ):
             cli.main(["--profile-url", "https://steamcommunity.com/id/example/"])
 
@@ -139,12 +345,14 @@ class CliTests(unittest.TestCase):
             currency="EUR",
         )
         launch_dashboard.assert_called_once_with(output_path)
+        summary.assert_not_called()
 
     def test_no_gui_scans_without_opening_dashboard(self) -> None:
         output_path = Path("prices.csv")
         with (
             patch.object(cli, "scrape_prices", return_value=output_path) as scrape,
             patch.object(cli, "launch_dashboard") as launch_dashboard,
+            patch.object(cli, "show_cli_summary") as summary,
         ):
             cli.main(["--profile-url", "example", "--no-gui"])
 
@@ -152,6 +360,7 @@ class CliTests(unittest.TestCase):
             "example", cli.DEFAULT_OUTPUT_PATH, country_code="DE", currency="EUR"
         )
         launch_dashboard.assert_not_called()
+        summary.assert_called_once_with(output_path)
 
     def test_passes_normalized_region_and_currency_to_scraper(self) -> None:
         output_path = Path("steam_prices.csv")
