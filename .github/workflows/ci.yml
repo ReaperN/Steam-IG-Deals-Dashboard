@@ -45,3 +45,21 @@ jobs:
         run: xvfb-run -a pwsh -File ./scripts/check.ps1
         env:
           DASHBOARD_GUI_TESTS: "1"
+
+  required-checks:
+    if: always()
+    needs: test
+    name: test (${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.10", "3.13"]
+    steps:
+      - name: Require the full platform matrix to pass
+        env:
+          MATRIX_RESULT: ${{ needs.test.result }}
+        run: |
+          if [ "$MATRIX_RESULT" != "success" ]; then
+            echo "Platform matrix result: $MATRIX_RESULT"
+            exit 1
+          fi
