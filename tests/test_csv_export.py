@@ -42,6 +42,41 @@ class CsvExportTests(unittest.TestCase):
         self.assertEqual(row["Overall Savings"], "10.00€")
         self.assertEqual(row["Overall Savings %"], "40.00%")
         self.assertNotIn("Best Price", row)
+        self.assertNotIn("Best Discount", row)
+
+    def test_best_columns_use_available_price_and_original_steam_baseline(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "prices.csv"
+            write_prices_to_csv(
+                [
+                    ("IG", "20€", "15€", "25€", "In stock"),
+                    ("Steam", "15€", "1€", "25€", "Out of stock"),
+                    ("Tie", "15€", "15€", "25€", "In stock"),
+                    ("Missing baseline", "20€", "15€", "", "In stock"),
+                    ("Zero baseline", "Free", "1€", "0€", "In stock"),
+                    ("Missing price", "", "1€", "25€", "Unknown"),
+                ],
+                path,
+                include_best_price=True,
+                include_best_discount=True,
+            )
+            with path.open(encoding="utf-8-sig", newline="") as handle:
+                reader = csv.DictReader(handle)
+                self.assertEqual(
+                    (reader.fieldnames or [])[-2:], ["Best Price", "Best Discount"]
+                )
+                rows = list(reader)
+        self.assertEqual(
+            [(row["Best Price"], row["Best Discount"]) for row in rows],
+            [
+                ("15€ · IG", "40.00%"),
+                ("15€ · Steam", "40.00%"),
+                ("15€ · Steam + IG", "40.00%"),
+                ("15€ · IG", ""),
+                ("Free · Steam", ""),
+                ("—", ""),
+            ],
+        )
 
     def test_best_price_column_is_opt_in_and_uses_dashboard_calculation(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

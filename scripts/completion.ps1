@@ -1,7 +1,7 @@
 $mainScript = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "..\main.py")).Path
 $options = @(
     "--profile", "--profile-url", "--output", "--country", "--currency",
-    "--no-gui", "--include-best-price", "--help"
+    "--no-gui", "--include-best", "--help"
 )
 
 $completer = {

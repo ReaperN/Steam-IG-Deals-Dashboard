@@ -12,7 +12,13 @@ from tkinter import filedialog, font, messagebox, ttk
 from typing import ClassVar, Protocol, cast
 
 from csv_export import FIELDNAMES as FIELDNAMES
-from csv_export import best_price_details, default_csv_path, parse_number, read_csv
+from csv_export import (
+    best_discount_details,
+    best_price_details,
+    default_csv_path,
+    parse_number,
+    read_csv,
+)
 
 DEFAULT_CSV = default_csv_path()
 
@@ -27,7 +33,7 @@ RED = "#F17D83"
 SELECTION = "#303A4A"
 SCROLLBAR_THUMB = "#465569"
 
-DEFAULT_WINDOW_WIDTH = 1575
+DEFAULT_WINDOW_WIDTH = 1710
 
 
 def initial_window_width(screen_width: int) -> int:
@@ -126,6 +132,17 @@ def best_price_display(row: Mapping[str, str]) -> tuple[str, str, float | None]:
     return display, tag, value
 
 
+def best_discount_display(row: Mapping[str, str]) -> tuple[str, float | None]:
+    """Return the best available price's discount for a dashboard row."""
+    display, value = best_discount_details(
+        row.get("Original Steam Price", ""),
+        row.get("Steam Price", ""),
+        row.get("Instant Gaming Price", ""),
+        row.get("Instant Gaming Availability", ""),
+    )
+    return normalize(display), value
+
+
 def horizontal_scrollbar_needed(
     column_widths: Sequence[int], viewport_width: int
 ) -> bool:
@@ -176,6 +193,7 @@ class PriceDashboard(tk.Tk):
     columns: ClassVar[tuple[str, ...]] = (
         "Game Name",
         "Best Price",
+        "Best Discount",
         "Steam Price",
         "Original Steam Price",
         "Steam Savings %",
@@ -188,6 +206,7 @@ class PriceDashboard(tk.Tk):
     labels: ClassVar[dict[str, str]] = {
         "Game Name": "Game",
         "Best Price": "Best Price",
+        "Best Discount": "Best Discount",
         "Steam Price": "Steam current",
         "Original Steam Price": "Steam original",
         "Steam Savings %": "Steam discount",
@@ -200,6 +219,7 @@ class PriceDashboard(tk.Tk):
     numeric_columns: ClassVar[frozenset[str]] = frozenset(
         {
             "Best Price",
+            "Best Discount",
             "Steam Price",
             "Original Steam Price",
             "Steam Savings %",
@@ -588,6 +608,8 @@ class PriceDashboard(tk.Tk):
                     value = (
                         best_price_display(row)[2]
                         if column == "Best Price"
+                        else best_discount_display(row)[1]
+                        if column == "Best Discount"
                         else (
                             None
                             if column
@@ -621,6 +643,7 @@ class PriceDashboard(tk.Tk):
             values = (
                 normalize(row.get("Game Name", "")),
                 best_price,
+                best_discount_display(row)[0],
                 normalize(row.get("Steam Price", "")),
                 normalize(row.get("Original Steam Price", "")),
                 normalize(row.get("Steam Savings %", "")),
