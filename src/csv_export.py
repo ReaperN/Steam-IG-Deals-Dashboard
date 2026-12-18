@@ -6,11 +6,12 @@ import sys
 import tempfile
 from collections.abc import Iterable, Mapping
 from pathlib import Path
-from typing import TypeAlias
+from typing import Literal, TypeAlias
 
 from pricing import PRICE_NUMBER_PATTERN, parse_price, parse_price_number
 
 CsvRow: TypeAlias = Mapping[str, str] | tuple[str, ...]
+BestPriceSource = Literal["ig", "steam", "tie", "none"]
 
 FIELDNAMES = [
     "Game Name",
@@ -72,6 +73,28 @@ def parse_number(value: str) -> float | None:
     return parse_price_number(match.group())
 
 
+def best_price_details(
+    steam_price: str, instant_price: str, availability: str
+) -> tuple[str, BestPriceSource, float | None]:
+    """Return the lowest available current price, its source, and numeric value."""
+    steam_value = parse_number(steam_price)
+    instant_value = (
+        parse_number(instant_price) if availability.strip() == "In stock" else None
+    )
+
+    if instant_value is not None and (
+        steam_value is None or instant_value < steam_value
+    ):
+        return f"{instant_price.strip()} · IG", "ig", instant_value
+    if steam_value is not None and (
+        instant_value is None or steam_value < instant_value
+    ):
+        return f"{steam_price.strip()} · Steam", "steam", steam_value
+    if steam_value is not None and instant_value is not None:
+        return f"{steam_price.strip()} · Steam + IG", "tie", steam_value
+    return "—", "none", None
+
+
 def default_csv_path() -> Path:
     """Choose a shared default path for source, installed and frozen runs."""
     if getattr(sys, "frozen", False):
@@ -109,6 +132,7 @@ def write_prices_to_csv(
     output_path: Path,
     currency: str = "EUR",
     country_code: str = "DE",
+    include_best_price: bool = False,
 ) -> Path:
     """Write comparison rows using the dashboard schema and return the path."""
     with tempfile.NamedTemporaryFile(
@@ -121,7 +145,11 @@ def write_prices_to_csv(
 
     try:
         _write_prices_to_csv(
-            rows, temporary_path, currency.upper(), country_code.upper()
+            rows,
+            temporary_path,
+            currency.upper(),
+            country_code.upper(),
+            include_best_price=include_best_price,
         )
         temporary_path.replace(output_path)
     finally:
@@ -130,11 +158,17 @@ def write_prices_to_csv(
 
 
 def _write_prices_to_csv(
-    rows: Iterable[CsvRow], output_path: Path, currency: str, country_code: str
+    rows: Iterable[CsvRow],
+    output_path: Path,
+    currency: str,
+    country_code: str,
+    *,
+    include_best_price: bool = False,
 ) -> None:
     """Write all rows to a temporary file before replacing the output."""
     with output_path.open("w", encoding="utf-8-sig", newline="") as handle:
-        writer = csv.DictWriter(handle, fieldnames=FIELDNAMES)
+        fieldnames = [*FIELDNAMES, "Best Price"] if include_best_price else FIELDNAMES
+        writer = csv.DictWriter(handle, fieldnames=fieldnames)
         writer.writeheader()
         for row in rows:
             if isinstance(row, tuple):
@@ -190,19 +224,23 @@ def _write_prices_to_csv(
                 base_value, instant_value, currency
             )
 
-            writer.writerow(
-                {
-                    "Game Name": sanitize_csv_text(game_name),
-                    "Steam Price": sanitize_csv_text(steam_price),
-                    "Original Steam Price": sanitize_csv_text(original_steam_price),
-                    "Instant Gaming Price": sanitize_csv_text(instant_price),
-                    "Instant Gaming Availability": sanitize_csv_text(availability),
-                    "IG better": ig_better,
-                    "Overall Savings": absolute_savings,
-                    "Overall Savings %": absolute_percentage,
-                    "Steam Savings": steam_savings,
-                    "Steam Savings %": steam_percentage,
-                    "Instant Gaming Savings": instant_savings,
-                    "Instant Gaming Savings %": instant_percentage,
-                }
-            )
+            output_row = {
+                "Game Name": sanitize_csv_text(game_name),
+                "Steam Price": sanitize_csv_text(steam_price),
+                "Original Steam Price": sanitize_csv_text(original_steam_price),
+                "Instant Gaming Price": sanitize_csv_text(instant_price),
+                "Instant Gaming Availability": sanitize_csv_text(availability),
+                "IG better": ig_better,
+                "Overall Savings": absolute_savings,
+                "Overall Savings %": absolute_percentage,
+                "Steam Savings": steam_savings,
+                "Steam Savings %": steam_percentage,
+                "Instant Gaming Savings": instant_savings,
+                "Instant Gaming Savings %": instant_percentage,
+            }
+            if include_best_price:
+                best_price, _, _ = best_price_details(
+                    steam_price, instant_price, availability
+                )
+                output_row["Best Price"] = sanitize_csv_text(best_price)
+            writer.writerow(output_row)

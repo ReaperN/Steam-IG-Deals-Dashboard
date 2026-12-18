@@ -103,7 +103,7 @@ class DashboardTests(unittest.TestCase):
             with self.subTest(screen_width=screen_width):
                 self.assertEqual(dashboard.initial_window_width(screen_width), expected)
 
-        columns_width = 240 + (len(dashboard.PriceDashboard.columns) - 1) * 135
+        columns_width = 240 + 180 + (len(dashboard.PriceDashboard.columns) - 2) * 135
         self.assertLessEqual(columns_width + 56 + 18, dashboard.DEFAULT_WINDOW_WIDTH)
 
     def test_clicking_outside_empty_search_clears_its_focus(self) -> None:
@@ -164,6 +164,53 @@ class DashboardTests(unittest.TestCase):
             dashboard.comparison_display("19€", "20€", True), ("Yes", "cheaper")
         )
 
+    def test_best_price_uses_the_lowest_available_source(self) -> None:
+        for row, expected in (
+            (
+                {
+                    "Steam Price": "20€",
+                    "Instant Gaming Price": "15€",
+                    "Instant Gaming Availability": "In stock",
+                },
+                ("15€ · IG", "best_ig", 15),
+            ),
+            (
+                {
+                    "Steam Price": "15€",
+                    "Instant Gaming Price": "20€",
+                    "Instant Gaming Availability": "In stock",
+                },
+                ("15€ · Steam", "best_steam", 15),
+            ),
+            (
+                {
+                    "Steam Price": "15€",
+                    "Instant Gaming Price": "15€",
+                    "Instant Gaming Availability": "In stock",
+                },
+                ("15€ · Steam + IG", "best_tie", 15),
+            ),
+            (
+                {
+                    "Steam Price": "20€",
+                    "Instant Gaming Price": "1€",
+                    "Instant Gaming Availability": "Out of stock",
+                },
+                ("20€ · Steam", "best_steam", 20),
+            ),
+            (
+                {
+                    "Steam Price": "",
+                    "Instant Gaming Price": "15€",
+                    "Instant Gaming Availability": "In stock",
+                },
+                ("15€ · IG", "best_ig", 15),
+            ),
+            ({}, ("—", "not_found", None)),
+        ):
+            with self.subTest(row=row):
+                self.assertEqual(dashboard.best_price_display(row), expected)
+
     def test_reads_exported_english_schema_and_calculates_savings(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "prices.csv"
@@ -190,6 +237,7 @@ class DashboardTests(unittest.TestCase):
             window.tree.insert.call_args.kwargs["values"],
             (
                 "Example",
+                "15€ · IG",
                 "20€",
                 "25€",
                 "20.00%",
@@ -200,10 +248,63 @@ class DashboardTests(unittest.TestCase):
                 "40.00%",
             ),
         )
+        self.assertEqual(
+            window.tree.insert.call_args.kwargs["tags"], ("cheaper", "best_ig")
+        )
         metrics = dashboard.calculate_metrics(rows)
         self.assertEqual(metrics["cheaper"][0], "1")
         self.assertEqual(metrics["average"][0], "40.0%")
         self.assertEqual(metrics["best"], ("40.0%", "Example"))
+
+    def test_best_price_sort_uses_only_available_ig_prices(self) -> None:
+        rows = [
+            {
+                "Game Name": "Steam low",
+                "Steam Price": "4€",
+                "Instant Gaming Price": "1€",
+                "Instant Gaming Availability": "Out of stock",
+            },
+            {
+                "Game Name": "IG low",
+                "Steam Price": "20€",
+                "Instant Gaming Price": "10€",
+                "Instant Gaming Availability": "In stock",
+            },
+            {"Game Name": "Steam only", "Steam Price": "25€"},
+            {
+                "Game Name": "No price",
+                "Instant Gaming Price": "2€",
+                "Instant Gaming Availability": "Unknown",
+            },
+        ]
+        for reverse, expected in (
+            (False, ["Steam low", "IG low", "Steam only", "No price"]),
+            (True, ["Steam only", "IG low", "Steam low", "No price"]),
+        ):
+            with self.subTest(reverse=reverse):
+                window = Mock(spec=dashboard.PriceDashboard)
+                window.rows = rows
+                window.search_var = Mock()
+                window.search_var.get.return_value = ""
+                window.filter_var = Mock()
+                window.filter_var.get.return_value = "All games"
+                window.sort_column = "Best Price"
+                window.sort_reverse = reverse
+                window.numeric_columns = dashboard.PriceDashboard.numeric_columns
+                window.tree = Mock()
+                window.tree.get_children.return_value = ()
+                window.status_label = Mock()
+                window.csv_path = Path("prices.csv")
+
+                dashboard.PriceDashboard._render_table(window)  # pyright: ignore[reportPrivateUsage]
+
+                self.assertEqual(
+                    [
+                        call.kwargs["values"][0]
+                        for call in window.tree.insert.call_args_list
+                    ],
+                    expected,
+                )
 
     def test_rejects_csv_with_missing_columns(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -358,7 +459,7 @@ class DashboardTests(unittest.TestCase):
             ["True", "Yes", "One", "Ja"],
         )
         self.assertEqual(
-            [call.kwargs["values"][6] for call in window.tree.insert.call_args_list],
+            [call.kwargs["values"][7] for call in window.tree.insert.call_args_list],
             ["Yes"] * 4,
         )
 
@@ -521,7 +622,7 @@ class DashboardTests(unittest.TestCase):
                 )
                 if selected == "All games":
                     sold_out = window.tree.insert.call_args_list[-1].kwargs["values"]
-                    self.assertEqual(sold_out[4:7], ("1€", "Out of stock", "—"))
+                    self.assertEqual(sold_out[5:8], ("1€", "Out of stock", "—"))
 
     def test_horizontal_scrollbar_uses_column_width_threshold(self) -> None:
         self.assertFalse(dashboard.horizontal_scrollbar_needed([100, 100], 201))

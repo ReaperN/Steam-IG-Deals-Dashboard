@@ -5,6 +5,20 @@ and uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-18
+
+### Added in 0.9.0
+
+- Add a dashboard `Best Price` column and optional CSV export with
+  `--include-best-price`.
+
+### Changed in 0.9.0
+
+- Prefer `--profile` for Steam profile input while retaining `--profile-url` as
+  an alias.
+- Report the saved CSV path when the dashboard fails to start.
+- Log the pip version used by release checks and builds.
+
 ## [0.8.0] - 2026-12-14
 
 ### Added in 0.8.0
@@ -195,7 +209,8 @@ and uses [Semantic Versioning](https://semver.org/).
 
 - Initial Windows release with a standalone EXE and license notices.
 
-[Unreleased]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/tag/v0.9.0
 [0.8.0]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/tag/v0.8.0
 [0.7.1]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/tag/v0.7.1
 [0.7.0]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/tag/v0.7.0

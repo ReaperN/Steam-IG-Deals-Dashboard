@@ -12,7 +12,7 @@ from tkinter import filedialog, font, messagebox, ttk
 from typing import ClassVar, Protocol, cast
 
 from csv_export import FIELDNAMES as FIELDNAMES
-from csv_export import default_csv_path, parse_number, read_csv
+from csv_export import best_price_details, default_csv_path, parse_number, read_csv
 
 DEFAULT_CSV = default_csv_path()
 
@@ -27,7 +27,7 @@ RED = "#F17D83"
 SELECTION = "#303A4A"
 SCROLLBAR_THUMB = "#465569"
 
-DEFAULT_WINDOW_WIDTH = 1415
+DEFAULT_WINDOW_WIDTH = 1575
 
 
 def initial_window_width(screen_width: int) -> int:
@@ -115,6 +115,17 @@ def _ig_available(row: Mapping[str, str]) -> bool:
     return row.get("Instant Gaming Availability", "").strip() == "In stock"
 
 
+def best_price_display(row: Mapping[str, str]) -> tuple[str, str, float | None]:
+    """Return the lowest available price, its source tag, and numeric value."""
+    display, source, value = best_price_details(
+        row.get("Steam Price", ""),
+        row.get("Instant Gaming Price", ""),
+        row.get("Instant Gaming Availability", ""),
+    )
+    tag = f"best_{source}" if source != "none" else "not_found"
+    return display, tag, value
+
+
 def horizontal_scrollbar_needed(
     column_widths: Sequence[int], viewport_width: int
 ) -> bool:
@@ -164,6 +175,7 @@ class PriceDashboard(tk.Tk):
 
     columns: ClassVar[tuple[str, ...]] = (
         "Game Name",
+        "Best Price",
         "Steam Price",
         "Original Steam Price",
         "Steam Savings %",
@@ -175,6 +187,7 @@ class PriceDashboard(tk.Tk):
     )
     labels: ClassVar[dict[str, str]] = {
         "Game Name": "Game",
+        "Best Price": "Best Price",
         "Steam Price": "Steam current",
         "Original Steam Price": "Steam original",
         "Steam Savings %": "Steam discount",
@@ -186,6 +199,7 @@ class PriceDashboard(tk.Tk):
     }
     numeric_columns: ClassVar[frozenset[str]] = frozenset(
         {
+            "Best Price",
             "Steam Price",
             "Original Steam Price",
             "Steam Savings %",
@@ -418,7 +432,13 @@ class PriceDashboard(tk.Tk):
             )
             self.tree.column(
                 column,
-                width=240 if column == "Game Name" else 135,
+                width=(
+                    240
+                    if column == "Game Name"
+                    else 180
+                    if column == "Best Price"
+                    else 135
+                ),
                 minwidth=110,
                 anchor="w" if column == "Game Name" else "center",
                 stretch=column == "Game Name",
@@ -426,6 +446,8 @@ class PriceDashboard(tk.Tk):
         self.tree.tag_configure("cheaper", foreground=GREEN)
         self.tree.tag_configure("higher", foreground=RED)
         self.tree.tag_configure("not_found", foreground=MUTED)
+        self.tree.tag_configure("best_ig", background="#19372E")
+        self.tree.tag_configure("best_steam", background="#262B43")
         scrollable_tree = cast(ScrollableTree, self.tree)
         vertical = ttk.Scrollbar(
             table_panel,
@@ -564,11 +586,15 @@ class PriceDashboard(tk.Tk):
                 missing_rows: list[dict[str, str]] = []
                 for row in visible_rows:
                     value = (
-                        None
-                        if column
-                        in {"Instant Gaming Price", "Instant Gaming Savings %"}
-                        and not _ig_available(row)
-                        else parse_number(row.get(column, ""))
+                        best_price_display(row)[2]
+                        if column == "Best Price"
+                        else (
+                            None
+                            if column
+                            in {"Instant Gaming Price", "Instant Gaming Savings %"}
+                            and not _ig_available(row)
+                            else parse_number(row.get(column, ""))
+                        )
                     )
                     if value is None:
                         missing_rows.append(row)
@@ -591,8 +617,10 @@ class PriceDashboard(tk.Tk):
                 row.get("Steam Price", ""),
                 cheaper,
             )
+            best_price, best_tag, _ = best_price_display(row)
             values = (
                 normalize(row.get("Game Name", "")),
+                best_price,
                 normalize(row.get("Steam Price", "")),
                 normalize(row.get("Original Steam Price", "")),
                 normalize(row.get("Steam Savings %", "")),
@@ -602,7 +630,8 @@ class PriceDashboard(tk.Tk):
                 normalize(row.get("Overall Savings", "")),
                 normalize(row.get("Instant Gaming Savings %", "")),
             )
-            self.tree.insert("", "end", iid=str(index), values=values, tags=(tag,))
+            tags = (tag,) if tag == best_tag else (tag, best_tag)
+            self.tree.insert("", "end", iid=str(index), values=values, tags=tags)
 
         self.status_label.configure(
             text=(

@@ -80,6 +80,7 @@ class CliArguments(argparse.Namespace):
     country: str = COUNTRY_CODE
     currency: str = "EUR"
     no_gui: bool = False
+    include_best_price: bool = False
 
 
 def _console(*, stderr: bool = False) -> Console:
@@ -127,6 +128,7 @@ def scrape_prices(
     currency: str = "EUR",
     *,
     cancellation_callback: Callable[[], bool] | None = None,
+    include_best_price: bool = False,
 ) -> Path:
     """Scrape a profile's wishlist, export its prices, and return the CSV path."""
 
@@ -220,7 +222,7 @@ def scrape_prices(
                 # Preserve stderr and suspend the live display while printing there.
                 progress.stop()
                 _print_error(
-                    f"⚠️ Could not determine Instant Gaming availability for {game}.",
+                    f"⁉️ Could not determine Instant Gaming availability for {game}.",
                     style="yellow",
                 )
                 progress.start()
@@ -243,7 +245,11 @@ def scrape_prices(
     _warn_if_search_markup_may_have_changed(inspections)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     saved_path = write_prices_to_csv(
-        results, output_path, currency=currency, country_code=country_code
+        results,
+        output_path,
+        currency=currency,
+        country_code=country_code,
+        include_best_price=include_best_price,
     )
     console.print(
         f"💾 CSV saved to: {_terminal_text(str(saved_path))}", style="bold green"
@@ -403,7 +409,9 @@ def _run(argv: list[str] | None = None) -> None:
         description="Compare Steam wishlist prices with Instant Gaming."
     )
     parser.add_argument(
+        "--profile",
         "--profile-url",
+        dest="profile_url",
         default=os.getenv("STEAM_PROFILE_URL"),
         help="Steam profile URL or identifier (prompted if omitted).",
     )
@@ -431,6 +439,11 @@ def _run(argv: list[str] | None = None) -> None:
         action="store_true",
         help="Save the CSV and show the top 10 discounts instead of the dashboard.",
     )
+    parser.add_argument(
+        "--include-best-price",
+        action="store_true",
+        help="Add the dashboard's Best Price column to the CSV.",
+    )
     args = parser.parse_args(argv, namespace=CliArguments())
     if not re.fullmatch(r"[A-Z]{2}", args.country):
         parser.error("--country must consist of two letters.")
@@ -440,21 +453,41 @@ def _run(argv: list[str] | None = None) -> None:
         try:
             profile_url = input("Steam profile URL or identifier: ").strip()
         except EOFError:
-            parser.error("Provide --profile-url when input is unavailable.")
+            parser.error("Provide --profile when input is unavailable.")
     if not profile_url:
         parser.error("The Steam profile URL must not be empty.")
 
     try:
-        output_path = scrape_prices(
-            profile_url,
-            args.output.resolve(),
-            country_code=args.country,
-            currency=args.currency,
-        )
+        if args.include_best_price:
+            output_path = scrape_prices(
+                profile_url,
+                args.output.resolve(),
+                country_code=args.country,
+                currency=args.currency,
+                include_best_price=True,
+            )
+        else:
+            output_path = scrape_prices(
+                profile_url,
+                args.output.resolve(),
+                country_code=args.country,
+                currency=args.currency,
+            )
         if args.no_gui:
             show_cli_summary(output_path)
         else:
-            launch_dashboard(output_path)
+            try:
+                launch_dashboard(output_path)
+            except (
+                requests.RequestException,
+                OSError,
+                csv.Error,
+                RuntimeError,
+                TypeError,
+                ValueError,
+            ):
+                _print_error(f"CSV was saved to: {output_path}", style="yellow")
+                raise
     except ScrapeCancelled as exc:
         _print_error(
             f"⚠️ Scan cancelled: {exc}. No CSV was written or replaced.",
