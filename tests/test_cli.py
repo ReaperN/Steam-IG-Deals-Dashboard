@@ -52,6 +52,7 @@ with (
                 with self.subTest(arguments=arguments):
                     filename = "no-gui.csv" if arguments else "dashboard.csv"
                     path = str(Path(directory) / filename)
+                    expected_path = str(Path(path).resolve())
                     completed = subprocess.run(
                         [sys.executable, "-c", code, source, path, *arguments],
                         capture_output=True,
@@ -70,7 +71,9 @@ with (
                             "requires a Python installation with Tkinter",
                             completed.stderr,
                         )
-                        self.assertIn(f"CSV was saved to: {path}", completed.stderr)
+                        self.assertIn(
+                            f"CSV was saved to: {expected_path}", completed.stderr
+                        )
                         self.assertTrue(Path(path).is_file())
 
     def test_dashboard_display_failure_has_actionable_error(self) -> None:
