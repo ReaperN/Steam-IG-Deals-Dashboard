@@ -80,7 +80,7 @@ class CliArguments(argparse.Namespace):
     country: str = COUNTRY_CODE
     currency: str = "EUR"
     no_gui: bool = False
-    include_best_price: bool = False
+    include_best: bool = False
 
 
 def _console(*, stderr: bool = False) -> Console:
@@ -129,6 +129,7 @@ def scrape_prices(
     *,
     cancellation_callback: Callable[[], bool] | None = None,
     include_best_price: bool = False,
+    include_best_discount: bool = False,
 ) -> Path:
     """Scrape a profile's wishlist, export its prices, and return the CSV path."""
 
@@ -250,6 +251,7 @@ def scrape_prices(
         currency=currency,
         country_code=country_code,
         include_best_price=include_best_price,
+        include_best_discount=include_best_discount,
     )
     console.print(
         f"💾 CSV saved to: {_terminal_text(str(saved_path))}", style="bold green"
@@ -440,9 +442,9 @@ def _run(argv: list[str] | None = None) -> None:
         help="Save the CSV and show the top 10 discounts instead of the dashboard.",
     )
     parser.add_argument(
-        "--include-best-price",
+        "--include-best",
         action="store_true",
-        help="Add the dashboard's Best Price column to the CSV.",
+        help="Add the dashboard's Best Price and Best Discount columns to the CSV.",
     )
     args = parser.parse_args(argv, namespace=CliArguments())
     if not re.fullmatch(r"[A-Z]{2}", args.country):
@@ -458,13 +460,14 @@ def _run(argv: list[str] | None = None) -> None:
         parser.error("The Steam profile URL must not be empty.")
 
     try:
-        if args.include_best_price:
+        if args.include_best:
             output_path = scrape_prices(
                 profile_url,
                 args.output.resolve(),
                 country_code=args.country,
                 currency=args.currency,
                 include_best_price=True,
+                include_best_discount=True,
             )
         else:
             output_path = scrape_prices(

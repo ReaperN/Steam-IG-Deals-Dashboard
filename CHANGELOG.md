@@ -5,6 +5,17 @@ and uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-18
+
+### Added in 1.0.0
+
+- Add a `Best Discount` dashboard column and `--include-best` to export both
+  best-price and best-discount columns to CSV.
+
+### Removed in 1.0.0
+
+- Replace `--include-best-price` with `--include-best`, which exports both columns.
+
 ## [0.9.0] - 2026-12-18
 
 ### Added in 0.9.0
@@ -209,7 +220,8 @@ and uses [Semantic Versioning](https://semver.org/).
 
 - Initial Windows release with a standalone EXE and license notices.
 
-[Unreleased]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/tag/v1.0.0
 [0.9.0]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/tag/v0.9.0
 [0.8.0]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/tag/v0.8.0
 [0.7.1]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/tag/v0.7.1

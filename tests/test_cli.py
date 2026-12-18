@@ -588,20 +588,13 @@ with (
             patch.object(cli, "launch_dashboard") as launch_dashboard,
             patch.object(cli, "show_cli_summary") as summary,
         ):
-            cli.main(
-                [
-                    "--profile",
-                    "https://steamcommunity.com/id/example/",
-                    "--include-best-price",
-                ]
-            )
+            cli.main(["--profile", "https://steamcommunity.com/id/example/"])
 
         scrape.assert_called_once_with(
             "https://steamcommunity.com/id/example/",
             cli.DEFAULT_OUTPUT_PATH,
             country_code="DE",
             currency="EUR",
-            include_best_price=True,
         )
         launch_dashboard.assert_called_once_with(output_path)
         summary.assert_not_called()
@@ -620,6 +613,41 @@ with (
         )
         launch_dashboard.assert_not_called()
         summary.assert_called_once_with(output_path)
+
+    def test_include_best_enables_both_exports_without_changing_dashboard(self) -> None:
+        for no_gui in (False, True):
+            with self.subTest(no_gui=no_gui):
+                output_path = Path("prices.csv")
+                with (
+                    patch.object(
+                        cli, "scrape_prices", return_value=output_path
+                    ) as scrape,
+                    patch.object(cli, "launch_dashboard") as launch,
+                    patch.object(cli, "show_cli_summary") as summary,
+                ):
+                    args = ["--profile", "example", "--include-best"]
+                    if no_gui:
+                        args.append("--no-gui")
+                    cli.main(args)
+                scrape.assert_called_once_with(
+                    "example",
+                    cli.DEFAULT_OUTPUT_PATH,
+                    country_code="DE",
+                    currency="EUR",
+                    include_best_price=True,
+                    include_best_discount=True,
+                )
+                if no_gui:
+                    launch.assert_not_called()
+                    summary.assert_called_once_with(output_path)
+                else:
+                    launch.assert_called_once_with(output_path)
+                    summary.assert_not_called()
+
+    def test_rejects_replaced_include_best_price_option(self) -> None:
+        with self.assertRaises(SystemExit) as exc:
+            cli.main(["--profile", "example", "--include-best-price"])
+        self.assertEqual(exc.exception.code, 2)
 
     def test_passes_normalized_region_and_currency_to_scraper(self) -> None:
         output_path = Path("steam_prices.csv")
@@ -666,6 +694,7 @@ with (
                 country_code="US",
                 currency="USD",
                 include_best_price=True,
+                include_best_discount=True,
             )
             with output_path.open(encoding="utf-8-sig", newline="") as handle:
                 row = next(csv.DictReader(handle))
@@ -674,6 +703,7 @@ with (
         self.assertEqual(get_price.call_args.kwargs["currency"], "USD")
         self.assertEqual(row["Overall Savings"], "10.00 USD")
         self.assertEqual(row["Best Price"], "$15.00 · IG")
+        self.assertEqual(row["Best Discount"], "40.00%")
 
     def test_scrape_exports_out_of_stock_price_without_treating_it_as_a_deal(
         self,

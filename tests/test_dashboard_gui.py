@@ -50,6 +50,22 @@ class DashboardGuiTests(unittest.TestCase):
             for item in self.window.tree.get_children()
         ]
 
+    def test_best_discount_is_shown_by_default_next_to_best_price(self) -> None:
+        write_prices_to_csv(
+            [("Example", "20€", "15€", "25€", "In stock")],
+            self.window.csv_path,
+        )
+        window = PriceDashboard(self.window.csv_path)
+        try:
+            window.withdraw()
+            window.update_idletasks()
+            self.assertEqual(window.columns[1:3], ("Best Price", "Best Discount"))
+            items = window.tree.get_children()
+            self.assertTrue(items)
+            self.assertEqual(window.tree.set(items[0], "Best Discount"), "40.00%")
+        finally:
+            window.destroy()
+
     @unittest.skipIf(
         sys.platform == "darwin", "Tk package metadata is used for Windows releases"
     )

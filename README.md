@@ -58,9 +58,9 @@ verify it as described below, then extract it and run `SteamDealDashboard.exe`.
 See the [changelog](CHANGELOG.md) for release notes and the
 [releases page](https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases)
 for earlier versions.
-[v0.9.0](https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/tag/v0.9.0)
-adds a Best Price dashboard column, optional CSV export for it, and the shorter
-`--profile` option.
+[v1.0.0](https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/tag/v1.0.0)
+adds a Best Discount dashboard column and optional CSV export for both best
+price and best discount with `--include-best`.
 Enter a Steam profile URL or identifier when prompted. The ZIP also contains
 the project license and third-party license notices and a CycloneDX SBOM
 listing the bundled CPython, Tcl/Tk, and Python packages with their versions.
@@ -177,7 +177,7 @@ These options also work with the EXE when launched from PowerShell.
 | `--country` | Two-letter Steam price-region code | `DE` |
 | `--currency` | Instant Gaming currency code | `EUR` |
 | `--no-gui` | Save the CSV and show the top 10 discounts in the CLI | Dashboard opens |
-| `--include-best-price` | Add the dashboard's `Best Price` column to the CSV | Off |
+| `--include-best` | Add the dashboard's `Best Price` and `Best Discount` columns to the CSV | Off |
 
 For example:
 
@@ -275,6 +275,11 @@ dashboard. A `Best Price` column after the game name shows the lowest current
 price from Steam or an in-stock Instant Gaming offer, with the source named in
 the cell and highlighted by a subtle row color. Ties name both sources. The
 dashboard opens wide enough to show all columns when the screen allows it.
+`Best Discount` appears next to `Best Price` and is sortable numerically. It
+compares the best available current price with the original Steam price; if that
+price is missing or zero, the discount is unknown. Use `--include-best` to
+include both dashboard columns in the CSV, including with `--no-gui`. This
+replaces the former `--include-best-price` option.
 
 The dashboard requires the availability column. CSV files created before this
 column was introduced must be regenerated with a new scan.
@@ -291,7 +296,8 @@ The exported columns include:
 | `Overall Savings`, `Overall Savings %` | Savings against the lowest available price |
 | `Steam Savings`, `Steam Savings %` | Savings against the current Steam price |
 | `Instant Gaming Savings`, `Instant Gaming Savings %` | Savings against the Instant Gaming price |
-| `Best Price` | Lowest current available price and source; included with `--include-best-price` |
+| `Best Price` | Lowest current available price and source; included with `--include-best` |
+| `Best Discount` | Discount of the best available price against the original Steam price; included with `--include-best` |
 
 Savings use the original Steam price as the baseline when available, otherwise
 the current Steam price. `IG better` is empty if either current comparison price

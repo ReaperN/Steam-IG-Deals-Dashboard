@@ -221,6 +221,7 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(rows[0]["Instant Gaming Savings %"], "40.00%")
         window = Mock(spec=dashboard.PriceDashboard)
         window.rows = rows
+        window.columns = dashboard.PriceDashboard.columns
         window.search_var = Mock()
         window.search_var.get.return_value = ""
         window.filter_var = Mock()
@@ -238,6 +239,7 @@ class DashboardTests(unittest.TestCase):
             (
                 "Example",
                 "15€ · IG",
+                "40.00%",
                 "20€",
                 "25€",
                 "20.00%",
@@ -284,6 +286,7 @@ class DashboardTests(unittest.TestCase):
             with self.subTest(reverse=reverse):
                 window = Mock(spec=dashboard.PriceDashboard)
                 window.rows = rows
+                window.columns = dashboard.PriceDashboard.columns
                 window.search_var = Mock()
                 window.search_var.get.return_value = ""
                 window.filter_var = Mock()
@@ -301,6 +304,45 @@ class DashboardTests(unittest.TestCase):
                 self.assertEqual(
                     [
                         call.kwargs["values"][0]
+                        for call in window.tree.insert.call_args_list
+                    ],
+                    expected,
+                )
+
+    def test_best_discount_renders_and_sorts_with_missing_values_last(self) -> None:
+        rows = [
+            {"Game Name": "Low", "Steam Price": "90€", "Original Steam Price": "100€"},
+            {"Game Name": "Missing", "Steam Price": "10€"},
+            {
+                "Game Name": "High",
+                "Steam Price": "80€",
+                "Original Steam Price": "100€",
+                "Instant Gaming Price": "30€",
+                "Instant Gaming Availability": "In stock",
+            },
+        ]
+        for reverse, expected in (
+            (False, [("Low", "10.00%"), ("High", "70.00%"), ("Missing", "—")]),
+            (True, [("High", "70.00%"), ("Low", "10.00%"), ("Missing", "—")]),
+        ):
+            with self.subTest(reverse=reverse):
+                window = Mock(spec=dashboard.PriceDashboard)
+                window.rows = rows
+                window.search_var = Mock()
+                window.search_var.get.return_value = ""
+                window.filter_var = Mock()
+                window.filter_var.get.return_value = "All games"
+                window.sort_column = "Best Discount"
+                window.sort_reverse = reverse
+                window.numeric_columns = dashboard.PriceDashboard.numeric_columns
+                window.tree = Mock()
+                window.tree.get_children.return_value = ()
+                window.status_label = Mock()
+                window.csv_path = Path("prices.csv")
+                dashboard.PriceDashboard._render_table(window)  # pyright: ignore[reportPrivateUsage]
+                self.assertEqual(
+                    [
+                        (call.kwargs["values"][0], call.kwargs["values"][2])
                         for call in window.tree.insert.call_args_list
                     ],
                     expected,
@@ -353,6 +395,7 @@ class DashboardTests(unittest.TestCase):
             with self.subTest(selected=selected, query=query):
                 window = Mock(spec=dashboard.PriceDashboard)
                 window.rows = rows
+                window.columns = dashboard.PriceDashboard.columns
                 window.search_var = Mock()
                 window.search_var.get.return_value = query
                 window.filter_var = Mock()
@@ -399,6 +442,7 @@ class DashboardTests(unittest.TestCase):
             with self.subTest(query=query):
                 window = Mock(spec=dashboard.PriceDashboard)
                 window.rows = rows
+                window.columns = dashboard.PriceDashboard.columns
                 window.search_var = Mock()
                 window.search_var.get.return_value = query
                 window.filter_var = Mock()
@@ -442,6 +486,7 @@ class DashboardTests(unittest.TestCase):
 
         window = Mock(spec=dashboard.PriceDashboard)
         window.rows = rows
+        window.columns = dashboard.PriceDashboard.columns
         window.search_var = Mock()
         window.search_var.get.return_value = ""
         window.filter_var = Mock()
@@ -459,7 +504,7 @@ class DashboardTests(unittest.TestCase):
             ["True", "Yes", "One", "Ja"],
         )
         self.assertEqual(
-            [call.kwargs["values"][7] for call in window.tree.insert.call_args_list],
+            [call.kwargs["values"][8] for call in window.tree.insert.call_args_list],
             ["Yes"] * 4,
         )
 
@@ -502,6 +547,7 @@ class DashboardTests(unittest.TestCase):
             with self.subTest(reverse=reverse):
                 window = Mock(spec=dashboard.PriceDashboard)
                 window.rows = rows
+                window.columns = dashboard.PriceDashboard.columns
                 window.search_var = Mock()
                 window.search_var.get.return_value = ""
                 window.filter_var = Mock()
@@ -550,6 +596,7 @@ class DashboardTests(unittest.TestCase):
                 with self.subTest(reverse=reverse):
                     window = Mock(spec=dashboard.PriceDashboard)
                     window.rows = rows
+                    window.columns = dashboard.PriceDashboard.columns
                     window.search_var = Mock()
                     window.search_var.get.return_value = ""
                     window.filter_var = Mock()
@@ -601,6 +648,7 @@ class DashboardTests(unittest.TestCase):
             with self.subTest(selected=selected, reverse=reverse):
                 window = Mock(spec=dashboard.PriceDashboard)
                 window.rows = rows
+                window.columns = dashboard.PriceDashboard.columns
                 window.search_var = Mock()
                 window.search_var.get.return_value = ""
                 window.filter_var = Mock()
@@ -622,7 +670,7 @@ class DashboardTests(unittest.TestCase):
                 )
                 if selected == "All games":
                     sold_out = window.tree.insert.call_args_list[-1].kwargs["values"]
-                    self.assertEqual(sold_out[5:8], ("1€", "Out of stock", "—"))
+                    self.assertEqual(sold_out[6:9], ("1€", "Out of stock", "—"))
 
     def test_horizontal_scrollbar_uses_column_width_threshold(self) -> None:
         self.assertFalse(dashboard.horizontal_scrollbar_needed([100, 100], 201))

@@ -95,6 +95,18 @@ def best_price_details(
     return "—", "none", None
 
 
+def best_discount_details(
+    original_steam_price: str, steam_price: str, instant_price: str, availability: str
+) -> tuple[str, float | None]:
+    """Calculate the best current price's discount against the original Steam price."""
+    original = parse_number(original_steam_price)
+    _, _, best_price = best_price_details(steam_price, instant_price, availability)
+    if original is None or original <= 0 or best_price is None:
+        return "", None
+    percentage = (original - best_price) / original * 100
+    return f"{percentage:.2f}%", percentage
+
+
 def default_csv_path() -> Path:
     """Choose a shared default path for source, installed and frozen runs."""
     if getattr(sys, "frozen", False):
@@ -133,6 +145,7 @@ def write_prices_to_csv(
     currency: str = "EUR",
     country_code: str = "DE",
     include_best_price: bool = False,
+    include_best_discount: bool = False,
 ) -> Path:
     """Write comparison rows using the dashboard schema and return the path."""
     with tempfile.NamedTemporaryFile(
@@ -150,6 +163,7 @@ def write_prices_to_csv(
             currency.upper(),
             country_code.upper(),
             include_best_price=include_best_price,
+            include_best_discount=include_best_discount,
         )
         temporary_path.replace(output_path)
     finally:
@@ -164,10 +178,15 @@ def _write_prices_to_csv(
     country_code: str,
     *,
     include_best_price: bool = False,
+    include_best_discount: bool = False,
 ) -> None:
     """Write all rows to a temporary file before replacing the output."""
     with output_path.open("w", encoding="utf-8-sig", newline="") as handle:
-        fieldnames = [*FIELDNAMES, "Best Price"] if include_best_price else FIELDNAMES
+        fieldnames = list(FIELDNAMES)
+        if include_best_price:
+            fieldnames.append("Best Price")
+        if include_best_discount:
+            fieldnames.append("Best Discount")
         writer = csv.DictWriter(handle, fieldnames=fieldnames)
         writer.writeheader()
         for row in rows:
@@ -243,4 +262,9 @@ def _write_prices_to_csv(
                     steam_price, instant_price, availability
                 )
                 output_row["Best Price"] = sanitize_csv_text(best_price)
+            if include_best_discount:
+                discount, _ = best_discount_details(
+                    original_steam_price, steam_price, instant_price, availability
+                )
+                output_row["Best Discount"] = discount
             writer.writerow(output_row)
