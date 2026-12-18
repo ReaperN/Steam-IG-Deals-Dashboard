@@ -48,9 +48,11 @@ with (
 """
         source = str(Path(__file__).resolve().parents[1] / "src")
         with tempfile.TemporaryDirectory() as directory:
-            path = str(Path(directory) / "prices.csv")
             for arguments, expected_code in ((["--no-gui"], 0), ([], 1)):
                 with self.subTest(arguments=arguments):
+                    filename = "no-gui.csv" if arguments else "dashboard.csv"
+                    path = str(Path(directory) / filename)
+                    expected_path = str(Path(path).resolve())
                     completed = subprocess.run(
                         [sys.executable, "-c", code, source, path, *arguments],
                         capture_output=True,
@@ -69,6 +71,10 @@ with (
                             "requires a Python installation with Tkinter",
                             completed.stderr,
                         )
+                        self.assertIn(
+                            f"CSV was saved to: {expected_path}", completed.stderr
+                        )
+                        self.assertTrue(Path(path).is_file())
 
     def test_dashboard_display_failure_has_actionable_error(self) -> None:
         with (
@@ -83,6 +89,7 @@ with (
         self.assertEqual(failure.exception.code, 1)
         self.assertIn("graphical display", errors.getvalue())
         self.assertIn("--no-gui", errors.getvalue())
+        self.assertIn("CSV was saved to: prices.csv", errors.getvalue())
 
     def test_external_title_cannot_inject_terminal_controls_during_scan(self) -> None:
         title = "Hades 🎮 \x1b]52;c;aGVsbG8=\x07\x9b2J\nSpoof"
@@ -581,13 +588,20 @@ with (
             patch.object(cli, "launch_dashboard") as launch_dashboard,
             patch.object(cli, "show_cli_summary") as summary,
         ):
-            cli.main(["--profile-url", "https://steamcommunity.com/id/example/"])
+            cli.main(
+                [
+                    "--profile",
+                    "https://steamcommunity.com/id/example/",
+                    "--include-best-price",
+                ]
+            )
 
         scrape.assert_called_once_with(
             "https://steamcommunity.com/id/example/",
             cli.DEFAULT_OUTPUT_PATH,
             country_code="DE",
             currency="EUR",
+            include_best_price=True,
         )
         launch_dashboard.assert_called_once_with(output_path)
         summary.assert_not_called()
@@ -646,13 +660,20 @@ with (
             patch.object(cli.time, "sleep"),
         ):
             output_path = Path(directory) / "prices.csv"
-            cli.scrape_prices("example", output_path, country_code="US", currency="USD")
+            cli.scrape_prices(
+                "example",
+                output_path,
+                country_code="US",
+                currency="USD",
+                include_best_price=True,
+            )
             with output_path.open(encoding="utf-8-sig", newline="") as handle:
                 row = next(csv.DictReader(handle))
 
         self.assertEqual(wishlist.call_args.kwargs["country_code"], "US")
         self.assertEqual(get_price.call_args.kwargs["currency"], "USD")
         self.assertEqual(row["Overall Savings"], "10.00 USD")
+        self.assertEqual(row["Best Price"], "$15.00 · IG")
 
     def test_scrape_exports_out_of_stock_price_without_treating_it_as_a_deal(
         self,
@@ -916,11 +937,13 @@ with (
         with (
             patch.object(cli, "scrape_prices", side_effect=RuntimeError("failed")),
             patch.object(cli, "launch_dashboard") as launch_dashboard,
+            patch.object(cli.sys, "stderr", new=io.StringIO()) as errors,
             self.assertRaises(SystemExit),
         ):
             cli.main(["--profile-url", "https://steamcommunity.com/id/example/"])
 
         launch_dashboard.assert_not_called()
+        self.assertNotIn("CSV was saved to:", errors.getvalue())
 
     def test_reports_invalid_wishlist_response_type(self) -> None:
         with (

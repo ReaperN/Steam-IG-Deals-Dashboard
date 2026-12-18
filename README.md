@@ -58,8 +58,9 @@ verify it as described below, then extract it and run `SteamDealDashboard.exe`.
 See the [changelog](CHANGELOG.md) for release notes and the
 [releases page](https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases)
 for earlier versions.
-[v0.8.0](https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/tag/v0.8.0)
-adds cross-platform source support and improves scan resilience.
+[v0.9.0](https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/tag/v0.9.0)
+adds a Best Price dashboard column, optional CSV export for it, and the shorter
+`--profile` option.
 Enter a Steam profile URL or identifier when prompted. The ZIP also contains
 the project license and third-party license notices and a CycloneDX SBOM
 listing the bundled CPython, Tcl/Tk, and Python packages with their versions.
@@ -113,14 +114,14 @@ From the project directory:
 py -3.10 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -e .
-python main.py --profile-url "https://steamcommunity.com/id/NAME/"
+python main.py --profile "https://steamcommunity.com/id/NAME/"
 ```
 
 You can pass a profile identifier instead of a URL or omit the option to be
 prompted:
 
 ```powershell
-python main.py --profile-url "NAME"
+python main.py --profile "NAME"
 python main.py
 ```
 
@@ -158,9 +159,9 @@ From the project directory:
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -e .
-python main.py --profile-url "NAME"
+python main.py --profile "NAME"
 # On a server without a graphical session:
-python main.py --profile-url "NAME" --no-gui
+python main.py --profile "NAME" --no-gui
 ```
 
 Native release archives are currently available only for Windows.
@@ -171,16 +172,17 @@ These options also work with the EXE when launched from PowerShell.
 
 | Option | Purpose | Default |
 | --- | --- | --- |
-| `--profile-url` | Steam profile URL or identifier | `STEAM_PROFILE_URL`, otherwise prompted |
+| `--profile` | Steam profile URL or identifier (`--profile-url` remains an alias) | `STEAM_PROFILE_URL`, otherwise prompted |
 | `--output` | Output CSV path | `steam_prices.csv` |
 | `--country` | Two-letter Steam price-region code | `DE` |
 | `--currency` | Instant Gaming currency code | `EUR` |
 | `--no-gui` | Save the CSV and show the top 10 discounts in the CLI | Dashboard opens |
+| `--include-best-price` | Add the dashboard's `Best Price` column to the CSV | Off |
 
 For example:
 
 ```powershell
-python main.py --profile-url "NAME" --country US --currency USD --output ".\prices-us.csv"
+python main.py --profile "NAME" --country US --currency USD --output ".\prices-us.csv"
 ```
 
 The wishlist service validates the country code. See `--help` for the supported
@@ -269,8 +271,10 @@ Steam discount, Instant Gaming prices, cheaper offers, and savings. If either
 comparison price is missing, `IG better` is empty and the dashboard displays
 `—`. External text and price fields are protected against spreadsheet formulas
 before export. An empty search field loses focus when clicking elsewhere in the
-dashboard. The dashboard opens wide enough to show all columns when the screen
-allows it.
+dashboard. A `Best Price` column after the game name shows the lowest current
+price from Steam or an in-stock Instant Gaming offer, with the source named in
+the cell and highlighted by a subtle row color. Ties name both sources. The
+dashboard opens wide enough to show all columns when the screen allows it.
 
 The dashboard requires the availability column. CSV files created before this
 column was introduced must be regenerated with a new scan.
@@ -287,6 +291,7 @@ The exported columns include:
 | `Overall Savings`, `Overall Savings %` | Savings against the lowest available price |
 | `Steam Savings`, `Steam Savings %` | Savings against the current Steam price |
 | `Instant Gaming Savings`, `Instant Gaming Savings %` | Savings against the Instant Gaming price |
+| `Best Price` | Lowest current available price and source; included with `--include-best-price` |
 
 Savings use the original Steam price as the baseline when available, otherwise
 the current Steam price. `IG better` is empty if either current comparison price

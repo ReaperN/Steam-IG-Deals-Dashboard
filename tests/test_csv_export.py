@@ -41,6 +41,32 @@ class CsvExportTests(unittest.TestCase):
         self.assertEqual(row["IG better"], "True")
         self.assertEqual(row["Overall Savings"], "10.00€")
         self.assertEqual(row["Overall Savings %"], "40.00%")
+        self.assertNotIn("Best Price", row)
+
+    def test_best_price_column_is_opt_in_and_uses_dashboard_calculation(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            output_path = Path(directory) / "prices.csv"
+            write_prices_to_csv(
+                [
+                    ("IG lower", "20€", "15€", "25€", "In stock"),
+                    ("Steam lower", "15€", "1€", "25€", "Out of stock"),
+                    ("No price", "", "1€", "", "Unknown"),
+                ],
+                output_path,
+                include_best_price=True,
+            )
+
+            with output_path.open(encoding="utf-8-sig", newline="") as handle:
+                reader = csv.DictReader(handle)
+                if reader.fieldnames is None:
+                    self.fail("CSV output is missing its header")
+                self.assertEqual(reader.fieldnames[-1], "Best Price")
+                rows = list(reader)
+
+        self.assertEqual(
+            [row["Best Price"] for row in rows],
+            ["15€ · IG", "15€ · Steam", "—"],
+        )
 
     def test_sanitizes_formula_like_external_fields(self) -> None:
         unsafe_values = ("=1+1", "+1+1", "-1+1", "@SUM(A1:A2)", " \t=1+1")
