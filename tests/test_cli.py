@@ -17,10 +17,8 @@ from unittest.mock import MagicMock, Mock, patch
 import requests
 from rich.console import Console
 
-import cli
-import csv_export
-import dashboard
-from pricing import InstantGamingOffer, SearchHtmlInspection
+from steam_deal_dashboard import cli, csv_export, dashboard
+from steam_deal_dashboard.pricing import InstantGamingOffer, SearchHtmlInspection
 
 
 class CliTests(unittest.TestCase):
@@ -36,8 +34,8 @@ def import_without_tk(name, *args, **kwargs):
         raise ModuleNotFoundError('Tk is unavailable', name=name)
     return original_import(name, *args, **kwargs)
 builtins.__import__ = import_without_tk
-import cli
-from pricing import InstantGamingOffer
+from steam_deal_dashboard import cli
+from steam_deal_dashboard.pricing import InstantGamingOffer
 rows = [{'Game Name': 'Example', 'Steam Price': 'Free', 'Original Steam Price': ''}]
 with (
     patch.object(cli, 'extract_wishlist_rows', return_value=rows),
@@ -537,7 +535,9 @@ with (
     def test_installed_default_csv_path_uses_working_directory(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            installed_module = root / "site-packages" / "csv_export.py"
+            installed_module = (
+                root / "site-packages" / "steam_deal_dashboard" / "csv_export.py"
+            )
             working_dir = root / "working"
             with (
                 patch.object(csv_export.sys, "frozen", False, create=True),
@@ -1047,7 +1047,7 @@ with (
             "?vanityUrl=private-name"
         )
         with (
-            patch("wishlist.requests.Session") as session,
+            patch("steam_deal_dashboard.wishlist.requests.Session") as session,
             patch.object(cli, "launch_dashboard") as launch_dashboard,
             patch.object(cli.sys, "stderr", new=io.StringIO()) as error_output,
             self.assertRaises(SystemExit) as exit_context,

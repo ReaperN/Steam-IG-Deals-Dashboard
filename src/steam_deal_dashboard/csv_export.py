@@ -8,7 +8,11 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Literal, TypeAlias
 
-from pricing import PRICE_NUMBER_PATTERN, parse_price, parse_price_number
+from steam_deal_dashboard.pricing import (
+    PRICE_NUMBER_PATTERN,
+    parse_price,
+    parse_price_number,
+)
 
 CsvRow: TypeAlias = Mapping[str, str] | tuple[str, ...]
 BestPriceSource = Literal["ig", "steam", "tie", "none"]
@@ -112,8 +116,8 @@ def default_csv_path() -> Path:
     if getattr(sys, "frozen", False):
         return Path(sys.executable).resolve().parent / "steam_prices.csv"
     module_dir = Path(__file__).resolve().parent
-    project_dir = module_dir.parent
-    if module_dir.name == "src" and (project_dir / "pyproject.toml").is_file():
+    project_dir = module_dir.parent.parent
+    if module_dir.parent.name == "src" and (project_dir / "pyproject.toml").is_file():
         return project_dir / "steam_prices.csv"
     return Path.cwd() / "steam_prices.csv"
 
@@ -225,13 +229,13 @@ def _write_prices_to_csv(
 
             base_value = original_value if original_value is not None else steam_value
             # Overall savings compare the list price with the best current price.
-            lowest_value = min(
-                (
-                    value
-                    for value in (original_value, steam_value, instant_value)
-                    if value is not None
-                ),
-                default=None,
+            current_values = [
+                value for value in (steam_value, instant_value) if value is not None
+            ]
+            lowest_value = (
+                min((*current_values, original_value))
+                if current_values and original_value is not None
+                else min(current_values, default=None)
             )
             absolute_savings, absolute_percentage = _calculate_savings(
                 base_value, lowest_value, currency

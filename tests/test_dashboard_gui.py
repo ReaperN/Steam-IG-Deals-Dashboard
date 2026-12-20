@@ -9,8 +9,9 @@ from ctypes import wintypes
 from pathlib import Path
 from tkinter import font, ttk
 
-from csv_export import write_prices_to_csv
-from dashboard import (
+from scripts.package_release import _tk_patch_version  # pyright: ignore[reportPrivateUsage]
+from steam_deal_dashboard.csv_export import write_prices_to_csv
+from steam_deal_dashboard.dashboard import (
     ACCENT,
     PANEL,
     PANEL_HIGHLIGHT,
@@ -19,7 +20,6 @@ from dashboard import (
     TEXT,
     PriceDashboard,
 )
-from scripts.package_release import _tk_patch_version  # pyright: ignore[reportPrivateUsage]
 
 
 @unittest.skipUnless(

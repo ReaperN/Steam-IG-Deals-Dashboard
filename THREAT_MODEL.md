@@ -2,7 +2,7 @@
 
 ## Scope and Assets
 
-This model covers local source and Windows EXE runs, external price requests,
+This model covers source runs on Windows, Linux, and macOS, Windows EXE runs, external price requests,
 CSV export and import, and the project's dependencies and CI. The assets are
 the user's wishlist and profile identifier, generated CSV files, the local
 environment, and release artifacts. The application does not require a Steam
@@ -19,8 +19,8 @@ API key.
 
 ## Assumptions
 
-- The tool is used interactively by one user on Windows and does not handle
-  authentication credentials.
+- The tool is used locally by one user, interactively or through the CLI,
+  and does not handle authentication credentials.
 - External services may return malformed or unexpectedly large responses.
 - A local attacker who can modify the project environment, executable, or
   imported files is outside the protection provided by this application.

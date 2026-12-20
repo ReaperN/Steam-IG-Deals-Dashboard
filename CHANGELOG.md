@@ -5,6 +5,22 @@ and uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-20
+
+### Added in 2.0.0
+
+- Add an opt-in live Instant Gaming search smoke test and a manual workflow.
+
+### Changed in 2.0.0
+
+- Move Python modules into the `steam_deal_dashboard` package; existing
+  top-level imports must be updated.
+- Update the threat model to cover supported source platforms.
+
+### Fixed in 2.0.0
+
+- Avoid reporting zero overall savings when only the original Steam price is known.
+
 ## [1.0.0] - 2026-12-18
 
 ### Added in 1.0.0
@@ -220,7 +236,8 @@ and uses [Semantic Versioning](https://semver.org/).
 
 - Initial Windows release with a standalone EXE and license notices.
 
-[Unreleased]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/tag/v2.0.0
 [1.0.0]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/tag/v1.0.0
 [0.9.0]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/tag/v0.9.0
 [0.8.0]: https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/tag/v0.8.0

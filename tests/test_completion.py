@@ -9,7 +9,7 @@ import subprocess
 import unittest
 from pathlib import Path
 
-import cli
+from steam_deal_dashboard import cli
 
 ROOT = Path(__file__).resolve().parents[1]
 PWSH = shutil.which("pwsh")

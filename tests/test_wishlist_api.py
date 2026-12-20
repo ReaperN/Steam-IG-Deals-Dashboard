@@ -6,7 +6,10 @@ from unittest.mock import MagicMock, patch
 
 import requests
 
-from wishlist import extract_wishlist_rows, wishlist_url_for_profile
+from steam_deal_dashboard.wishlist import (
+    extract_wishlist_rows,
+    wishlist_url_for_profile,
+)
 
 
 def make_response(
@@ -59,7 +62,9 @@ class WishlistApiTests(unittest.TestCase):
             ),
         ]
 
-        with patch("wishlist.requests.Session", return_value=self.session):
+        with patch(
+            "steam_deal_dashboard.wishlist.requests.Session", return_value=self.session
+        ):
             rows = extract_wishlist_rows(
                 wishlist_url_for_profile("https://steamcommunity.com/id/example/")
             )
@@ -95,7 +100,10 @@ class WishlistApiTests(unittest.TestCase):
         ]
 
         with (
-            patch("wishlist.requests.Session", return_value=self.session),
+            patch(
+                "steam_deal_dashboard.wishlist.requests.Session",
+                return_value=self.session,
+            ),
             patch("builtins.print"),
         ):
             rows = extract_wishlist_rows(
@@ -117,7 +125,9 @@ class WishlistApiTests(unittest.TestCase):
 
     def test_passes_selected_country_to_wishlist_api(self) -> None:
         self.session.get.return_value = make_response(200, payload=[])
-        with patch("wishlist.requests.Session", return_value=self.session):
+        with patch(
+            "steam_deal_dashboard.wishlist.requests.Session", return_value=self.session
+        ):
             extract_wishlist_rows(
                 wishlist_url_for_profile("76561198012345678"), country_code="US"
             )
@@ -132,7 +142,10 @@ class WishlistApiTests(unittest.TestCase):
         ]
 
         with (
-            patch("wishlist.requests.Session", return_value=self.session),
+            patch(
+                "steam_deal_dashboard.wishlist.requests.Session",
+                return_value=self.session,
+            ),
             self.assertRaisesRegex(TypeError, "invalid data format"),
         ):
             extract_wishlist_rows(
@@ -149,7 +162,10 @@ class WishlistApiTests(unittest.TestCase):
 
         self.session.get.return_value = make_response(200, "not-a-steam-id")
         with (
-            patch("wishlist.requests.Session", return_value=self.session),
+            patch(
+                "steam_deal_dashboard.wishlist.requests.Session",
+                return_value=self.session,
+            ),
             self.assertRaisesRegex(ValueError, "vanity URL"),
         ):
             extract_wishlist_rows(wishlist_url_for_profile("example"))
@@ -160,8 +176,11 @@ class WishlistApiTests(unittest.TestCase):
             make_response(200, payload=[]),
         ]
         with (
-            patch("wishlist.requests.Session", return_value=self.session),
-            patch("wishlist.time.sleep") as sleep,
+            patch(
+                "steam_deal_dashboard.wishlist.requests.Session",
+                return_value=self.session,
+            ),
+            patch("steam_deal_dashboard.wishlist.time.sleep") as sleep,
         ):
             rows = extract_wishlist_rows(wishlist_url_for_profile("76561198012345678"))
 
@@ -174,8 +193,11 @@ class WishlistApiTests(unittest.TestCase):
             requests.ConnectionError("final"),
         ]
         with (
-            patch("wishlist.requests.Session", return_value=self.session),
-            patch("wishlist.time.sleep"),
+            patch(
+                "steam_deal_dashboard.wishlist.requests.Session",
+                return_value=self.session,
+            ),
+            patch("steam_deal_dashboard.wishlist.time.sleep"),
             self.assertRaises(requests.ConnectionError),
         ):
             extract_wishlist_rows(wishlist_url_for_profile("76561198012345678"))
@@ -189,7 +211,10 @@ class WishlistApiTests(unittest.TestCase):
             with self.subTest(payload=payload):
                 self.session.get.return_value = make_response(200, payload=payload)
                 with (
-                    patch("wishlist.requests.Session", return_value=self.session),
+                    patch(
+                        "steam_deal_dashboard.wishlist.requests.Session",
+                        return_value=self.session,
+                    ),
                     self.assertRaises(TypeError),
                 ):
                     extract_wishlist_rows(wishlist_url_for_profile("76561198012345678"))
@@ -197,7 +222,10 @@ class WishlistApiTests(unittest.TestCase):
     def test_rejects_invalid_json_and_deduplicates_appids(self) -> None:
         self.session.get.return_value = make_response(200, "{invalid")
         with (
-            patch("wishlist.requests.Session", return_value=self.session),
+            patch(
+                "steam_deal_dashboard.wishlist.requests.Session",
+                return_value=self.session,
+            ),
             self.assertRaisesRegex(ValueError, "valid JSON"),
         ):
             extract_wishlist_rows(wishlist_url_for_profile("76561198012345678"))
@@ -214,7 +242,9 @@ class WishlistApiTests(unittest.TestCase):
                 {"storeItem": {"name": "Duplicate"}},
             ],
         )
-        with patch("wishlist.requests.Session", return_value=self.session):
+        with patch(
+            "steam_deal_dashboard.wishlist.requests.Session", return_value=self.session
+        ):
             rows = extract_wishlist_rows(wishlist_url_for_profile("76561198012345678"))
         self.assertEqual(
             rows,

@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from csv_export import write_prices_to_csv
+from steam_deal_dashboard.csv_export import write_prices_to_csv
 
 
 class CsvExportTests(unittest.TestCase):
@@ -143,6 +143,24 @@ class CsvExportTests(unittest.TestCase):
             with output_path.open(encoding="utf-8-sig", newline="") as handle:
                 row = next(csv.DictReader(handle))
         self.assertEqual(row["IG better"], "")
+
+    def test_overall_savings_require_an_available_current_price(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "prices.csv"
+            write_prices_to_csv(
+                [
+                    ("Missing", "", "Not found", "40€", "Not found"),
+                    ("Unavailable", "", "25€", "40€", "Unknown"),
+                    ("Available", "", "25€", "40€", "In stock"),
+                ],
+                path,
+            )
+            with path.open(encoding="utf-8-sig", newline="") as handle:
+                rows = list(csv.DictReader(handle))
+        self.assertEqual(
+            [(row["Overall Savings"], row["Overall Savings %"]) for row in rows],
+            [("", ""), ("", ""), ("15.00€", "37.50%")],
+        )
 
     def test_currency_error_does_not_overwrite_existing_csv(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

@@ -8,8 +8,8 @@ from pathlib import Path
 from tkinter import Event, Misc
 from unittest.mock import Mock, patch
 
-import dashboard
-from csv_export import FIELDNAMES, write_prices_to_csv
+from steam_deal_dashboard import dashboard
+from steam_deal_dashboard.csv_export import FIELDNAMES, write_prices_to_csv
 
 
 class DashboardTests(unittest.TestCase):
@@ -46,7 +46,7 @@ class DashboardTests(unittest.TestCase):
                 side_effect=[user32, dwm],
                 create=True,
             ),
-            self.assertLogs("dashboard", level="WARNING") as logs,
+            self.assertLogs("steam_deal_dashboard.dashboard", level="WARNING") as logs,
         ):
             dashboard._set_dark_titlebar(456)  # pyright: ignore[reportPrivateUsage]
         self.assertIn("could not enable", logs.output[0])

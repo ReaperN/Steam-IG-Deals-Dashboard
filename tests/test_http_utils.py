@@ -5,7 +5,7 @@ from unittest.mock import Mock
 
 import requests
 
-from http_utils import get_limited_response, read_response_text
+from steam_deal_dashboard.http_utils import get_limited_response, read_response_text
 
 
 class HttpResponseReadingTests(unittest.TestCase):

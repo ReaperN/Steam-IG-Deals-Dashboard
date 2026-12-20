@@ -11,7 +11,7 @@ from urllib.parse import urljoin, urlsplit
 
 import requests
 
-from http_utils import HttpSession, get_limited_response
+from steam_deal_dashboard.http_utils import HttpSession, get_limited_response
 
 EDITION_SUFFIX_WORDS = frozenset(
     {
