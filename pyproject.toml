@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "steam-deal-dashboard"
-version = "1.0.0"
+version = "2.0.0"
 description = "Compare Steam wishlist prices and view them in a dashboard."
 readme = "README.md"
 license = "MIT"
@@ -28,8 +28,8 @@ dev = [
 ]
 
 [project.scripts]
-steam-deal-scraper = "cli:main"
-steam-deal-dashboard = "dashboard:main"
+steam-deal-scraper = "steam_deal_dashboard.cli:main"
+steam-deal-dashboard = "steam_deal_dashboard.dashboard:main"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -37,8 +37,10 @@ addopts = "-q --capture=sys"
 pythonpath = [".", "src"]
 
 [tool.setuptools]
-py-modules = ["cli", "csv_export", "dashboard", "http_utils", "pricing", "wishlist"]
 package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
 
 [tool.pyright]
 include = ["main.py", "show_csv.py", "src", "scripts", "tests"]

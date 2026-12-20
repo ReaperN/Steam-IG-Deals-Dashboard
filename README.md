@@ -58,9 +58,10 @@ verify it as described below, then extract it and run `SteamDealDashboard.exe`.
 See the [changelog](CHANGELOG.md) for release notes and the
 [releases page](https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases)
 for earlier versions.
-[v1.0.0](https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/tag/v1.0.0)
-adds a Best Discount dashboard column and optional CSV export for both best
-price and best discount with `--include-best`.
+[v2.0.0](https://github.com/ReaperN/Steam-IG-Deals-Dashboard/releases/tag/v2.0.0)
+moves Python modules into the `steam_deal_dashboard` package and adds a
+manually started live search smoke test. Existing top-level Python imports
+must be updated; the command-line options are unchanged.
 Enter a Steam profile URL or identifier when prompted. The ZIP also contains
 the project license and third-party license notices and a CycloneDX SBOM
 listing the bundled CPython, Tcl/Tk, and Python packages with their versions.
@@ -301,7 +302,8 @@ The exported columns include:
 
 Savings use the original Steam price as the baseline when available, otherwise
 the current Steam price. `IG better` is empty if either current comparison price
-is unavailable. Percentages are empty when the baseline is zero.
+is unavailable. Overall savings are empty if no current price is available.
+Percentages are empty when the baseline is zero.
 An out-of-stock or unknown offer keeps its displayed price but is excluded from
 Instant Gaming comparisons, savings, deal metrics, price filters, and price
 sorting; it is placed after available prices when sorting by Instant Gaming price.
@@ -404,6 +406,33 @@ After the workflow is present on the default branch, **Dashboard GUI tests**
 can be started manually in GitHub Actions. It is separate from the regular CI
 and release workflows.
 
+### Live search smoke test
+
+The opt-in smoke test searches Instant Gaming for the public game title
+`Hades` and checks that the current parser finds a Steam offer with a price.
+It sends no Steam profile or wishlist data, but the service receives the
+connecting IP address. It does not check product availability, activation
+regions, or the wishlist service.
+
+After the workflow is present on the default branch, start **Live search smoke
+test** manually in GitHub Actions. It does not run in regular CI or releases.
+To run it locally in PowerShell:
+
+```powershell
+$env:LIVE_SMOKE_TESTS = "1"
+python -m pytest tests\test_live_smoke.py
+Remove-Item Env:\LIVE_SMOKE_TESTS
+```
+
+On Linux or macOS:
+
+```sh
+LIVE_SMOKE_TESTS=1 python -m pytest tests/test_live_smoke.py
+```
+
+A failure can indicate changed markup, a network problem, or an unavailable
+test offer; investigate it rather than assuming an application defect.
+
 ### Debugging in VS Code
 
 Install the Python and Python Debugger extensions and set up the project
@@ -421,20 +450,22 @@ set. The dashboard opens the default CSV, which must already exist.
 | --- | --- |
 | `main.py` | Wishlist scan and dashboard entry point |
 | `show_csv.py` | Open an existing CSV in the dashboard |
-| `src/` | Wishlist, price matching, CSV export, and dashboard modules |
+| `src/steam_deal_dashboard/` | Wishlist, price matching, CSV export, and dashboard modules |
 | `tests/` | Automated tests, including opt-in Tkinter widget tests |
 | `build.ps1` | Build and check the Windows EXE |
 | `.github/workflows/ci.yml` | GitHub Actions quality checks |
 | `.github/workflows/dashboard-gui.yml` | Manually started dashboard widget tests |
+| `.github/workflows/live-smoke.yml` | Manually started Instant Gaming search smoke test |
 | `.github/workflows/release.yml` | Tagged Windows release automation |
 | `.github/dependabot.yml` | Weekly Python dependency and GitHub Actions updates |
 | `.vscode/` | VS Code environment and debugger configuration |
 | `scripts/package_release.py` | Package the EXE, license notices, and checksum |
 | `scripts/release_notes.py` | Extract release notes from the changelog |
 
-The Python modules now live directly under `src/`; imports using the previous
-`steam_prices` package name need to be updated. Reinstall the project after
-updating an existing source checkout.
+Python modules use the `steam_deal_dashboard` package namespace. Existing
+imports such as `import pricing` must be updated to use this namespace, for
+example `from steam_deal_dashboard import pricing`. Reinstall the project
+after updating an existing source checkout.
 
 ## Community and Security
 

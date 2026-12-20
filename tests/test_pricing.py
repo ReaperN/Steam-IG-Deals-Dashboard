@@ -7,7 +7,7 @@ from unittest.mock import Mock, patch
 
 import requests
 
-from pricing import (
+from steam_deal_dashboard.pricing import (
     SearchHtmlInspection,
     extract_price_from_html,
     get_offer,
@@ -35,7 +35,7 @@ def result(title: str, url: str, price: str) -> str:
 class InstantGamingMatchingTests(unittest.TestCase):
     def setUp(self) -> None:
         patcher = patch(
-            "http_utils.read_response_text",
+            "steam_deal_dashboard.http_utils.read_response_text",
             side_effect=mock_response_text,
         )
         patcher.start()
@@ -465,7 +465,7 @@ class ProductStreamTests(unittest.TestCase):
                 session = Mock()
                 session.get.side_effect = [search_response, product_response]
 
-                with patch("pricing.time.sleep"):
+                with patch("steam_deal_dashboard.pricing.time.sleep"):
                     offer = get_offer("Hades", session)
 
                 self.assertEqual((offer.price, offer.availability), ("1€", "Unknown"))

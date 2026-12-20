@@ -11,8 +11,8 @@ from pathlib import Path
 from tkinter import filedialog, font, messagebox, ttk
 from typing import ClassVar, Protocol, cast
 
-from csv_export import FIELDNAMES as FIELDNAMES
-from csv_export import (
+from steam_deal_dashboard.csv_export import FIELDNAMES as FIELDNAMES
+from steam_deal_dashboard.csv_export import (
     best_discount_details,
     best_price_details,
     default_csv_path,

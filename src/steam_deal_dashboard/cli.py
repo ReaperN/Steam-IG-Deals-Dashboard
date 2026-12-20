@@ -26,8 +26,13 @@ from rich.progress import (
 from rich.table import Table
 from rich.text import Text
 
-from csv_export import default_csv_path, parse_number, read_csv, write_prices_to_csv
-from pricing import (
+from steam_deal_dashboard.csv_export import (
+    default_csv_path,
+    parse_number,
+    read_csv,
+    write_prices_to_csv,
+)
+from steam_deal_dashboard.pricing import (
     CURRENCY_SYMBOLS,
     INSTANT_GAMING_REQUEST_DELAY_SECONDS,
     HttpSession,
@@ -35,7 +40,11 @@ from pricing import (
     get_offer,
     parse_price,
 )
-from wishlist import COUNTRY_CODE, extract_wishlist_rows, wishlist_url_for_profile
+from steam_deal_dashboard.wishlist import (
+    COUNTRY_CODE,
+    extract_wishlist_rows,
+    wishlist_url_for_profile,
+)
 
 
 def default_output_path() -> Path:
@@ -48,7 +57,7 @@ def launch_dashboard(csv_path: Path) -> None:
     try:
         from tkinter import TclError
 
-        from dashboard import launch_dashboard as open_dashboard
+        from steam_deal_dashboard.dashboard import launch_dashboard as open_dashboard
     except ImportError as exc:
         if exc.name not in {"tkinter", "_tkinter"}:
             raise

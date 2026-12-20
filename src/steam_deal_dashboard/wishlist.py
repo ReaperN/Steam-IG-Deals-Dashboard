@@ -8,7 +8,11 @@ from urllib.parse import quote, unquote, urlsplit
 
 import requests
 
-from http_utils import HttpResponse, HttpSession, get_limited_response
+from steam_deal_dashboard.http_utils import (
+    HttpResponse,
+    HttpSession,
+    get_limited_response,
+)
 
 REQUEST_DELAY_SECONDS = 5
 MAX_RETRIES = 2

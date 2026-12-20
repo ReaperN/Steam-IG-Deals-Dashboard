@@ -2,7 +2,7 @@
 
 import unittest
 
-from wishlist import wishlist_url_for_profile
+from steam_deal_dashboard.wishlist import wishlist_url_for_profile
 
 
 class WishlistUrlTests(unittest.TestCase):
